@@ -68,7 +68,9 @@ def _display_saved_scope(data: bytes) -> object:
 class ConfirmedOperations:
     """One startup configuration and owned background calls, without another engine."""
 
-    def __init__(self, home: Path, helper: Path | None, receipts: Path) -> None:
+    def __init__(
+        self, home: Path, helper: Path | None, receipts: Path, *, helper_reason: str | None = None
+    ) -> None:
         """Fix all paths before accepting tool requests."""
         try:
             self.home, self.receipts = resolve_receipt_location(home, receipts)
@@ -76,6 +78,7 @@ class ConfirmedOperations:
             message = "Receipt storage must be outside the selected home."
             raise ValueError(message) from error
         self.helper = helper.expanduser().absolute() if helper is not None else None
+        self.helper_reason = helper_reason
         metadata = self.home.stat()
         self.home_identity = (metadata.st_dev, metadata.st_ino)
         self._lock = threading.Lock()
@@ -308,7 +311,10 @@ class ConfirmedOperations:
             raise ValueError(message)
         validate_current_declaration(declaration, self.home_identity, helper)
         if self.helper is None:
-            message = "No qualified helper is available in the startup configuration."
+            message = (
+                self.helper_reason
+                or "No qualified helper is available in the startup configuration."
+            )
             raise ValueError(message)
 
     def reconcile(self, operation_id: str) -> dict[str, Any]:
