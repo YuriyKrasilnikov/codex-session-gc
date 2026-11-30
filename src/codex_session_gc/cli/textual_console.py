@@ -580,23 +580,34 @@ class SessionApp(App[tuple[str, int]]):
         )
 
     def _current(self) -> tuple[CatalogueGroup, ThreadId | None] | None:
-        table = self.query_one(DataTable)
+        table = self.query_one("#sessions", DataTable)
         if not table.row_count:
             return None
         return self.row_map.get(
             str(table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value)
         )
 
-    def on_data_table_row_selected(self, _event: DataTable.RowSelected) -> None:
+    def _catalogue_active(self) -> bool:
+        return self.query_one("#sessions", DataTable).screen is self.screen
+
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         """Expand contextual work without selecting its root."""
+        if not self._catalogue_active() or event.data_table is not self.query_one(
+            "#sessions", DataTable
+        ):
+            return
         current = self._current()
         if current and current[1] is None:
             root = current[0].root.id
             self.expanded.symmetric_difference_update({root})
             self._render_rows()
 
-    def on_data_table_row_highlighted(self, _event: DataTable.RowHighlighted) -> None:
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
         """Present bounded details for the highlighted history."""
+        if not self._catalogue_active() or event.data_table is not self.query_one(
+            "#sessions", DataTable
+        ):
+            return
         current = self._current()
         if current:
             group, identifier = current
@@ -659,7 +670,12 @@ class SessionApp(App[tuple[str, int]]):
         await self._change_keep(KeepAction.CLEAR)
 
     async def _change_keep(self, action: KeepAction) -> None:
-        if self.review_open or self.dispatching or not isinstance(self.focused, DataTable):
+        if (
+            self.review_open
+            or self.dispatching
+            or not self._catalogue_active()
+            or self.focused is not self.query_one("#sessions", DataTable)
+        ):
             return
         current = self._current()
         if current is None or self.helper is None or self.startup_home is None:
@@ -709,7 +725,7 @@ class SessionApp(App[tuple[str, int]]):
 
     def action_select_matches(self) -> None:
         """Toggle exact matches only when the history table has focus."""
-        if isinstance(self.focused, DataTable):
+        if self._catalogue_active() and self.focused is self.query_one("#sessions", DataTable):
             current = self._current()
             if current:
                 self._select((current[0],), current[1])
@@ -973,7 +989,12 @@ class SessionApp(App[tuple[str, int]]):
 
     async def action_reevaluate_rule(self) -> None:
         """Start a new review, allowing new matches at a fresh evaluation time."""
-        if self.rule_path is None or self.review_open or self.dispatching:
+        if (
+            self.rule_path is None
+            or self.review_open
+            or self.dispatching
+            or not self._catalogue_active()
+        ):
             return
         await self._run_rule(fresh=True)
 
