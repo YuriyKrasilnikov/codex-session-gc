@@ -13,7 +13,7 @@ import sys
 import tempfile
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -123,10 +123,11 @@ def cutoff_text(cutoff: UtcCutoff | ExactIds) -> str | None:
 
 def parse_cutoff(text: str) -> UtcCutoff:
     """Accept an editable UTC instant or a date interpreted as UTC midnight."""
-    parsed = datetime.fromisoformat(text)
-    if "T" not in text and " " not in text:
-        parsed = parsed.replace(tzinfo=UTC)
-    return UtcCutoff(parsed)
+    try:
+        calendar_date = date.fromisoformat(text)
+    except ValueError:
+        return UtcCutoff(datetime.fromisoformat(text))
+    return UtcCutoff(datetime.combine(calendar_date, time.min, tzinfo=UTC))
 
 
 def preview(intent: Intent, *, mode: PreviewMode = PreviewMode.OBSERVE) -> dict[str, Any]:

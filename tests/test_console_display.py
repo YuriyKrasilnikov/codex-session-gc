@@ -131,8 +131,16 @@ def test_control_characters_are_not_terminal_commands() -> None:
 def test_date_filter_is_utc_and_editable() -> None:
     assert tasks.parse_cutoff("2030-01-01") == _DATE
     assert tasks.parse_cutoff("2030-01-01T00:00:00Z") == _DATE
-    with pytest.raises(ValueError):  # noqa: PT011
-        tasks.parse_cutoff("2030-01-01T12:00:00")
+    for value in ("2030-01-01t00:00:00+00:00", "2030-01-01x00:00:00Z", "20300101"):
+        assert tasks.parse_cutoff(value) == _DATE
+    assert (
+        tasks.parse_cutoff("2030-01-01t00:00:00.001Z")
+        .timestamp.isoformat()
+        .endswith("00:00:00.001000+00:00")
+    )
+    for value in ("2030-01-01T12:00:00", "2030-01-01t01:00:00+03:00", "2030-01-01T00:00:00-01:00"):
+        with pytest.raises(ValueError):  # noqa: PT011
+            tasks.parse_cutoff(value)
 
 
 def test_preview_names_exact_ids_and_retained_reasons(tmp_path: Path) -> None:
