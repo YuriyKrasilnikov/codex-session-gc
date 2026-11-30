@@ -401,7 +401,9 @@ def test_read_only_prepare_allocates_no_operation_and_direct_calls_refuse_mutati
     make_home(home)
 
     async def check() -> None:
-        service = CatalogueService(home, receipts=receipts, capability=McpCapability.READ_ONLY)
+        service = CatalogueService(
+            home, helper=Path(sys.executable), receipts=receipts, capability=McpCapability.READ_ONLY
+        )
         listed = await service.query_catalogue()
         monkeypatch.setattr(
             mcp_server,
@@ -1583,7 +1585,9 @@ def test_empty_survivors_never_create_confirmation(
         }
 
     async def check() -> None:
-        service = CatalogueService(tmp_path, receipts=tmp_path.parent / "receipts")
+        service = CatalogueService(
+            tmp_path, helper=Path(sys.executable), receipts=tmp_path.parent / "receipts"
+        )
         listed = await service.query_catalogue()
         monkeypatch.setattr(mcp_server, "async_preview", no_candidates)
         monkeypatch.setattr(
