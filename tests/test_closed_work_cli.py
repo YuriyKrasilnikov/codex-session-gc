@@ -288,3 +288,14 @@ def test_root_preview_refuses_empty_or_malformed_header(
     base[-1] = str(ROOT.value)
     assert main([*base, "--json"]) == _UNAVAILABLE_EXIT
     assert capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "cutoff", ["2030-01-01", "2030-01-01t01:00:00+03:00", "2030-01-01T00:00:00"]
+)
+def test_direct_cli_cutoff_requires_explicit_utc_timestamp(cutoff: str, tmp_path: Path) -> None:
+    arguments = _arguments(tmp_path)
+    arguments[arguments.index("--cutoff") + 1] = cutoff
+    with pytest.raises(SystemExit) as failure:
+        main(arguments)
+    assert failure.value.code == _INVALID_INPUT_EXIT

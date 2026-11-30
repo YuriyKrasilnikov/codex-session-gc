@@ -1832,3 +1832,25 @@ async def _check_current_project_details(
     await pilot.pause()
     assert browser.query_one("#cwd", Select).value == expected
     assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
+
+
+def test_invalid_timestamp_preserves_selection_for_filter_correction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        browser = app(tmp_path, monkeypatch)
+        async with browser.run_test(size=(150, 45)) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            browser.selected = {ROOT: ROOT, AGENT: ROOT}
+            field = browser.query_one("#before", Input)
+            field.value = "2026-06-01t01:00:00+03:00"
+            await pilot.pause()
+            assert not browser.valid_filters
+            assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
+            field.value = "2026-06-01T00:00:00Z"
+            await pilot.pause()
+            assert browser.valid_filters
+            assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
+
+    asyncio.run(scenario())
