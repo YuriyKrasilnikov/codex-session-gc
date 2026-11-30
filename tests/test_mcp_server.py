@@ -17,7 +17,7 @@ from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import mcp.client.session
 import pytest
@@ -91,6 +91,23 @@ def _manifest(
     return [
         target.model_dump(mode="json") for target in review_targets(facts, selection, home, _LIMITS)
     ]
+
+
+def _prepare(
+    operations: confirmed_operation.ConfirmedOperations,
+    roots: tuple[str, ...],
+    selected: tuple[str, ...],
+    cutoff: str | None,
+    physical_manifest: object,
+) -> Declaration:
+    declaration = create_declaration(
+        ReviewedSelection(roots, selected, cutoff, decode_targets(physical_manifest)),
+        operation_id=uuid4(),
+        home_identity=operations.home_identity,
+        helper=confirmed_operation.load_closed_work_contract(),
+    )
+    operations.register(declaration)
+    return declaration
 
 
 def _data(result: CallToolResult) -> dict[str, Any]:
@@ -391,10 +408,14 @@ def test_read_only_prepare_allocates_no_operation_and_direct_calls_refuse_mutati
     make_home(home)
 
     async def check() -> None:
-        service = CatalogueService(home, receipts=receipts, capability=McpCapability.READ_ONLY)
+        service = CatalogueService(
+            home, helper=Path(sys.executable), receipts=receipts, capability=McpCapability.READ_ONLY
+        )
         listed = await service.query_catalogue()
         monkeypatch.setattr(
-            confirmed_operation, "uuid4", lambda: pytest.fail("Allocated an operation")
+            mcp_server,
+            "create_declaration",
+            lambda *_args, **_kwargs: pytest.fail("Allocated an operation"),
         )
         monkeypatch.setattr(console_tasks, "uuid4", lambda: pytest.fail("Allocated an operation"))
         prepared = await service.prepare_cleanup(listed["snapshot_id"], [CHILD], "2030-01-01")
@@ -453,7 +474,8 @@ def test_read_only_status_reads_existing_cleanup_without_appending_evidence(
         options["codex_home"], options["helper_executable"], receipts
     )
     root, child = (str(_id(number).value) for number in (1, 2))
-    declaration = operations.prepare(
+    declaration = _prepare(
+        operations,
         (root,),
         (root, child),
         facts.cutoff.timestamp.isoformat(),
@@ -656,7 +678,8 @@ def test_confirmed_operation_concurrent_duplicate_payload_binding_and_restart(
     )
     root = str(_id(1).value)
     roots, selected = (root,), (root, str(_id(2).value))
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         roots,
         selected,
         facts.cutoff.timestamp.isoformat(),
@@ -762,7 +785,8 @@ def test_shared_execution_binding_refuses_changed_inputs_before_receipt_or_dispa
         options["codex_home"], options["helper_executable"], tmp_path / "receipts"
     )
     root, child = (str(_id(number).value) for number in (1, 2))
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         (root,),
         (root, child),
         facts.cutoff.timestamp.isoformat(),
@@ -806,7 +830,8 @@ def test_mcp_replaced_startup_home_refuses_before_receipt_or_dispatch(
         options["codex_home"], options["helper_executable"], tmp_path / "receipts"
     )
     root = str(_id(1).value)
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         (root,),
         (root,),
         facts.cutoff.timestamp.isoformat(),
@@ -848,7 +873,8 @@ def test_changed_reviewed_candidate_set_refuses_before_receipt_or_dispatch(
     )
     roots = tuple(str(_id(number).value) for number in (1, 3))
     selected = tuple(str(_id(number).value) for number in (1, 2, 3))
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         roots,
         selected,
         reviewed.cutoff.timestamp.isoformat(),
@@ -872,7 +898,8 @@ def test_confirmed_operation_stale_profile_and_corrupt_claim_never_dispatch(
         options["codex_home"], options["helper_executable"], tmp_path / "receipts"
     )
     identifier = "00000000-0000-0000-0000-000000000001"
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         (identifier,),
         (identifier,),
         facts.cutoff.timestamp.isoformat(),
@@ -928,7 +955,8 @@ def test_confirmed_operation_transport_cancellation_joins_backend(
     async def check() -> None:
         # No storage is observed by the bounded synthetic backend.
         root = str(_id(1).value)
-        declaration = service.prepare(
+        declaration = _prepare(
+            service,
             (root,),
             (root,),
             facts.cutoff.timestamp.isoformat(),
@@ -959,7 +987,8 @@ def test_saved_confirmed_declaration_reconciles_exact_valid_binding(
         options["codex_home"], options["helper_executable"], tmp_path / "receipts"
     )
     root, child = (str(_id(number).value) for number in (1, 2))
-    declaration = service.prepare(
+    declaration = _prepare(
+        service,
         (root,),
         (root, child),
         facts.cutoff.timestamp.isoformat(),
@@ -1024,13 +1053,19 @@ def test_reviewed_guardian_association_change_refuses_before_receipt_or_dispatch
     service = confirmed_operation.ConfirmedOperations(
         home, options["helper_executable"], tmp_path / "receipts"
     )
-    declaration = service.prepare(
-        (str(_id(3).value),),
-        (str(_id(3).value),),
-        facts.cutoff.timestamp.isoformat(),
-        report["physical_manifest"],
-        associations,
+    declaration = create_declaration(
+        ReviewedSelection(
+            (str(_id(3).value),),
+            (str(_id(3).value),),
+            facts.cutoff.timestamp.isoformat(),
+            decode_targets(report["physical_manifest"]),
+            associations,
+        ),
+        operation_id=uuid4(),
+        home_identity=service.home_identity,
+        helper=options["helper"],
     )
+    service.register(declaration)
     metadata["payload"]["parent_thread_id"] = str(_id(2).value)
     target.write_text(json.dumps(metadata) + "\n")
     if adapter == "ui":
@@ -1142,7 +1177,8 @@ def test_string_confirmation_survives_javascript_without_echoing_physical_intege
         options["codex_home"], options["helper_executable"], tmp_path / "receipts"
     )
     root, child = (str(_id(number).value) for number in (1, 2))
-    declaration = operations.prepare(
+    declaration = _prepare(
+        operations,
         (root,),
         (root, child),
         facts.cutoff.timestamp.isoformat(),
@@ -1210,7 +1246,8 @@ def test_unclaimed_reference_expires_with_server_and_never_dispatches(
         options["codex_home"], options["helper_executable"], receipts
     )
     root = str(_id(1).value)
-    declaration = operations.prepare(
+    declaration = _prepare(
+        operations,
         (root,),
         (root,),
         facts.cutoff.timestamp.isoformat(),
@@ -1243,7 +1280,8 @@ def test_engine_exception_preserves_saved_outcome_or_unknown_without_replay(
         options["codex_home"], options["helper_executable"], receipts
     )
     root, child = (str(_id(number).value) for number in (1, 2))
-    declaration = operations.prepare(
+    declaration = _prepare(
+        operations,
         (root,),
         (root, child),
         facts.cutoff.timestamp.isoformat(),
@@ -1582,10 +1620,14 @@ def test_empty_survivors_never_create_confirmation(
         }
 
     async def check() -> None:
-        service = CatalogueService(tmp_path, receipts=tmp_path.parent / "receipts")
+        service = CatalogueService(
+            tmp_path, helper=Path(sys.executable), receipts=tmp_path.parent / "receipts"
+        )
         listed = await service.query_catalogue()
         monkeypatch.setattr(mcp_server, "async_preview", no_candidates)
-        monkeypatch.setattr(service.operations, "prepare", lambda *_args: pytest.fail("allocated"))
+        monkeypatch.setattr(
+            mcp_server, "create_declaration", lambda *_args, **_kwargs: pytest.fail("allocated")
+        )
         prepared = await service.prepare_cleanup(listed["snapshot_id"], [_B])
         assert not prepared["can_apply_via_mcp"]
         assert "confirmation" not in prepared
@@ -1619,3 +1661,79 @@ def test_policy_preview_read_only_and_prior_validation(
         assert not (tmp_path / "receipts").exists()
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("capability", [McpCapability.CLEANUP, McpCapability.READ_ONLY])
+def test_complete_response_boundary_before_registration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capability: McpCapability
+) -> None:
+    home = tmp_path / "home"
+    make_home(home)
+    receipts = tmp_path / "receipts"
+
+    async def check() -> None:
+        service = CatalogueService(
+            home, helper=tmp_path / "helper", receipts=receipts, capability=capability
+        )
+        snapshot = (await service.query_catalogue())["snapshot_id"]
+        response = await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
+        complete_size = len(json.dumps(response, ensure_ascii=False).encode())
+        preview_size = len(
+            json.dumps(response["report"], ensure_ascii=False, sort_keys=True).encode()
+        )
+        assert complete_size > preview_size
+        before = dict(vars(service.operations)["_declarations"])
+        results = dict(vars(service.operations)["_results"])
+        for limit in (complete_size - 1, complete_size - 1):
+            monkeypatch.setattr(mcp_server, "_REPORT_BYTES", limit)
+            with pytest.raises(ValueError, match="Complete preparation"):
+                await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
+            assert vars(service.operations)["_declarations"] == before
+            assert vars(service.operations)["_results"] == results
+            assert not receipts.exists()
+        for limit in (complete_size, complete_size + 1):
+            monkeypatch.setattr(mcp_server, "_REPORT_BYTES", limit)
+            accepted = await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
+            if capability is McpCapability.CLEANUP:
+                confirmation = accepted["confirmation"]
+                declaration = vars(service.operations)["_declarations"][
+                    confirmation["operation_id"]
+                ]
+                assert declaration.digest == confirmation["digest"]
+            else:
+                assert "confirmation" not in accepted
+        monkeypatch.setattr(mcp_server, "_REPORT_BYTES", preview_size - 1)
+        with pytest.raises(ValueError, match="Full preview"):
+            await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
+
+    asyncio.run(asyncio.wait_for(check(), timeout=45))
+
+
+def test_parallel_registration_is_responsive_and_binds_exact_responses(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    make_home(home)
+
+    async def check() -> None:
+        service = CatalogueService(home, helper=tmp_path / "helper", receipts=tmp_path / "receipts")
+        snapshot = (await service.query_catalogue())["snapshot_id"]
+        vars(service.operations)["_lock"].acquire()
+        tasks = [
+            asyncio.create_task(service.prepare_cleanup(snapshot, [CHILD], "2030-01-01"))
+            for _ in range(2)
+        ]
+        try:
+            await asyncio.sleep(1)
+            assert not any(task.done() for task in tasks)
+        finally:
+            vars(service.operations)["_lock"].release()
+        responses = await asyncio.gather(*tasks)
+        ids = {response["confirmation"]["operation_id"] for response in responses}
+        assert len(ids) == 2
+        for response in responses:
+            ref = response["confirmation"]
+            declaration = vars(service.operations)["_declarations"][ref["operation_id"]]
+            assert declaration.digest == ref["digest"]
+            with pytest.raises(ValueError, match="already bound or consumed"):
+                service.operations.register(declaration)
+
+    asyncio.run(asyncio.wait_for(check(), timeout=45))

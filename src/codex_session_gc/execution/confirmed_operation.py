@@ -11,7 +11,7 @@ import threading
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from anyio import CancelScope
 
@@ -25,12 +25,9 @@ from codex_session_gc.execution.closed_work_operation import (
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
 from codex_session_gc.execution.confirmed_declaration import (
     Declaration,
-    ReviewedSelection,
-    create_declaration,
     validate_current_declaration,
 )
 from codex_session_gc.execution.operation_status import project_operation_status
-from codex_session_gc.execution.physical_manifest import decode_targets
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
 from codex_session_gc.execution.timing import Phase, interval, measured_to_thread
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
@@ -39,8 +36,6 @@ from codex_session_gc.recovery import RecoveryError, inspect
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
-
-    from codex_session_gc.domain import GuardianAssociation
 
 
 @contextmanager
@@ -85,31 +80,38 @@ class ConfirmedOperations:
         self._declarations: dict[str, Declaration] = {}
         self._results: dict[str, dict[str, Any]] = {}
 
-    def prepare(
-        self,
-        roots: tuple[str, ...],
-        selected: tuple[str, ...],
-        cutoff: str | None,
-        physical_manifest: object,
-        guardian_associations: tuple[GuardianAssociation, ...] = (),
-    ) -> Declaration:
-        """Allocate the future AttemptId without claiming or dispatching an attempt."""
-        helper = load_closed_work_contract()
-        declaration = create_declaration(
-            ReviewedSelection(
-                roots=roots,
-                selected=selected,
-                cutoff=cutoff,
-                guardian_associations=guardian_associations,
-                physical_manifest=decode_targets(physical_manifest),
-            ),
-            operation_id=uuid4(),
-            home_identity=self.home_identity,
-            helper=helper,
-        )
-        with self._lock:
-            self._declarations[declaration.operation_id] = declaration
-        return declaration
+    def register(self, declaration: Declaration) -> None:
+        """Bind an unused operation identity to exactly one declaration."""
+        identifier = _identifier(declaration.operation_id)
+        if (
+            identifier != declaration.operation_id
+            or declaration.digest != declaration.calculated_digest()
+        ):
+            message = "Declaration identity or digest is invalid."
+            raise ValueError(message)
+        with _admission_lock(self._lock):
+            if (
+                identifier in self._declarations
+                or identifier in self._results
+                or self._receipt(identifier).exists()
+            ):
+                message = "Operation identifier is already bound or consumed."
+                raise ValueError(message)
+            self._declarations[identifier] = declaration
+
+    async def register_owned(self, declaration: Declaration) -> None:
+        """Keep ownership of registration if its caller is cancelled."""
+        task = asyncio.create_task(measured_to_thread(self.register, declaration))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            with CancelScope(shield=True):
+                while not task.done():
+                    try:
+                        await asyncio.shield(asyncio.gather(task, return_exceptions=True))
+                    except asyncio.CancelledError:
+                        continue
+            raise
 
     def _receipt(self, operation_id: str) -> Path:
         return self.receipts / f"{_identifier(operation_id)}.sqlite"
