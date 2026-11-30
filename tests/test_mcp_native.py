@@ -164,24 +164,82 @@ def test_keep_blocks_a_prepared_cleanup_across_cli_and_mcp(
 
 
 @asynccontextmanager
-async def server(home: Path, helper: Path, receipts: Path) -> AsyncIterator[ClientSession]:
+async def server(home: Path, helper: Path | None, receipts: Path) -> AsyncIterator[ClientSession]:
+    environment = dict(os.environ)
+    if helper is None:
+        environment["PATH"] = ""
     parameters = StdioServerParameters(
         command=sys.executable,
-        env=dict(os.environ),
+        env=environment,
         args=[
             "-m",
             "codex_session_gc.cli.mcp_server",
             "--home",
             str(home),
-            "--helper",
-            str(helper),
             "--receipt-dir",
             str(receipts),
-        ],
+        ]
+        + (["--helper", str(helper)] if helper is not None else []),
     )
     async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
         yield session
+
+
+def test_saved_receipt_remains_observable_after_helper_discovery_fails(
+    tmp_path: Path, native_helper: Path
+) -> None:
+    home, receipts = tmp_path / "home", tmp_path / "receipts"
+    paths = make_home(home)
+
+    async def check() -> None:
+        async with server(home, native_helper, receipts) as session:
+            declaration = await prepare(session)
+            snapshot = (await call(session, "query_catalogue", {}))["snapshot_id"]
+            expired = (
+                await call(
+                    session, "prepare_cleanup", {"snapshot_id": snapshot, "thread_ids": [OTHER]}
+                )
+            )["confirmation"]
+            assert (await call(session, "apply_cleanup", declaration))["outcome"] == "confirmed"
+        receipt = receipts / f"{declaration['operation_id']}.sqlite"
+        original = receipt.read_bytes()
+        assert not paths[CHILD].exists()
+        async with server(home, None, receipts) as session:
+            diagnostic = await call(session, "compatibility_status", {})
+            assert "helper" in diagnostic
+            observed = await call(session, "apply_cleanup", declaration)
+            status = await call(
+                session, "cleanup_status", {"operation_id": declaration["operation_id"]}
+            )
+            assert observed["outcome"] == status["outcome"] == "confirmed"
+            assert observed["dispatch_replayed"] is False
+            wrong = await session.call_tool("apply_cleanup", {**declaration, "digest": "0" * 64})
+            assert wrong.is_error
+            unknown = await call(session, "apply_cleanup", expired)
+            assert unknown["outcome"] == "unknown"
+            assert unknown["state"] == "receipt_absent"
+            unreadable_id = "00000000-0000-4000-8000-000000000001"
+            unreadable_receipt = receipts / f"{unreadable_id}.sqlite"
+            unreadable_receipt.write_bytes(b"not a receipt")
+            unavailable = await call(
+                session, "apply_cleanup", {"operation_id": unreadable_id, "digest": "0" * 64}
+            )
+            assert unavailable["outcome"] == "unknown"
+            assert unavailable["state"] == "receipt_unavailable"
+            unreadable_receipt.unlink()
+            snapshot = (await call(session, "query_catalogue", {}))["snapshot_id"]
+            fresh = await call(
+                session, "prepare_cleanup", {"snapshot_id": snapshot, "thread_ids": [OTHER]}
+            )
+            assert fresh["report"]["deletions"] == [OTHER]
+            assert fresh["can_apply_via_mcp"] is False
+            assert "confirmation" not in fresh
+            assert paths[OTHER].exists()
+        assert receipt.read_bytes() == original
+        assert list(receipts.glob("*.sqlite")) == [receipt]
+
+    asyncio.run(asyncio.wait_for(check(), 120))
 
 
 async def call(session: ClientSession, name: str, arguments: dict[str, Any]) -> dict[str, Any]:

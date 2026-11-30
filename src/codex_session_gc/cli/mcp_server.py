@@ -243,7 +243,10 @@ class CatalogueService(CatalogueObservation):
             helper = helper.path
         state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         self.operations = ConfirmedOperations(
-            self.home, helper, receipts or state / "codex-session-gc/receipts"
+            self.home,
+            helper,
+            receipts or state / "codex-session-gc/receipts",
+            helper_reason=self.helper_reason,
         )
         self.storage = StorageService(self.home)
 
@@ -512,6 +515,7 @@ class CatalogueService(CatalogueObservation):
             "conditional": True,
             "can_apply_via_mcp": (
                 self.capability is McpCapability.CLEANUP
+                and self.operations.helper is not None
                 and bool(report["deletions"])
                 and not report["errors"]
             ),
@@ -578,8 +582,6 @@ class CatalogueService(CatalogueObservation):
     async def apply_cleanup(self, operation_id: str, digest: str) -> dict[str, Any]:
         """Apply the exact server-held preparation referenced by two unchanged strings."""
         self._require_cleanup()
-        if self.operations.helper is None and self.helper_reason is not None:
-            raise ValueError(self.helper_reason)
         return await self.operations.apply_owned(operation_id, digest)
 
     async def cleanup_status(self, operation_id: str) -> dict[str, Any]:

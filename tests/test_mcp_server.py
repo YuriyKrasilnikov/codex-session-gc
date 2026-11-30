@@ -159,7 +159,14 @@ def test_real_sdk_stdio_current_handshake_tools_and_preview(tmp_path: Path) -> N
     async def check() -> None:
         parameters = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "codex_session_gc.cli.mcp_server", "--home", str(home)],
+            args=[
+                "-m",
+                "codex_session_gc.cli.mcp_server",
+                "--home",
+                str(home),
+                "--helper",
+                sys.executable,
+            ],
             env=dict(os.environ),
         )
         async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
@@ -404,6 +411,34 @@ def test_read_only_prepare_allocates_no_operation_and_direct_calls_refuse_mutati
     asyncio.run(asyncio.wait_for(check(), timeout=45))
 
 
+def test_missing_helper_previews_without_allocating_and_refuses_fresh_dispatch(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    make_home(home)
+
+    async def check() -> None:
+        service = CatalogueService(
+            home, helper=Path(sys.executable), receipts=tmp_path / "receipts"
+        )
+        snapshot = (await service.query_catalogue())["snapshot_id"]
+        prepared = await service.prepare_cleanup(snapshot, [CHILD])
+        confirmation = prepared["confirmation"]
+        service.operations.helper = None
+        refused = await service.apply_cleanup(**confirmation)
+        assert refused["outcome"] == "refused"
+        assert "No qualified helper" in refused["detail"]
+        declarations = dict(vars(service.operations)["_declarations"])
+        report = await service.prepare_cleanup(snapshot, [CHILD])
+        assert report["report"]["deletions"] == [CHILD]
+        assert report["can_apply_via_mcp"] is False
+        assert "confirmation" not in report
+        assert vars(service.operations)["_declarations"] == declarations
+        assert not (tmp_path / "receipts").exists()
+
+    asyncio.run(asyncio.wait_for(check(), timeout=45))
+
+
 def test_read_only_status_reads_existing_cleanup_without_appending_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -576,7 +611,7 @@ def test_changed_advisory_still_prepares_exact_fresh_selection(tmp_path: Path) -
     make_home(home)
 
     async def check() -> None:
-        service = CatalogueService(home)
+        service = CatalogueService(home, helper=Path(sys.executable))
         listed = await service.query_catalogue()
         assert service.index is not None
         service.index = CatalogueIndex(replace(service.index.catalogue, source_changed=True))

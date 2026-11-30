@@ -21,7 +21,14 @@ def test_stdio_guidance_does_not_select_attached_history(tmp_path: Path, read_on
     home = tmp_path / "home"
     paths = make_home(home)
     attach_history(paths, CHILD, ROOT, standalone=True)
-    args = ["-m", "codex_session_gc.cli.mcp_server", "--home", str(home)]
+    args = [
+        "-m",
+        "codex_session_gc.cli.mcp_server",
+        "--home",
+        str(home),
+        "--helper",
+        sys.executable,
+    ]
     if read_only:
         args.append("--read-only")
     params = StdioServerParameters(command=sys.executable, args=args, env=dict(os.environ))
