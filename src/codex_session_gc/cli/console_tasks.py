@@ -203,10 +203,8 @@ def preview_selection(
         )
         candidates = sorted(selection.conditional_candidates)
         targets = review_targets(facts, selection, home, collection_limits())
-    selection_summary = (
-        project_preview_selection(facts.snapshot, facts.physical_inventory, selected)
-        if selected is not None
-        else None
+    selection_summary = project_preview_selection(
+        facts.snapshot, facts.physical_inventory, selection.requested_threads
     )
     count(Count.ROOTS, len(roots))
     count(Count.CANDIDATES, len(candidates))
