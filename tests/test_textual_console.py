@@ -43,6 +43,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
+    from textual.pilot import Pilot
+
     from codex_session_gc.cli.console_tasks import Intent
 
 ROOT = ThreadId.parse("00000000-0000-7000-8000-000000000001")
@@ -1712,3 +1714,121 @@ def test_secondary_table_events_cannot_change_catalogue(
     browser.on_data_table_row_selected(DataTable.RowSelected(catalogue_table, 0, key))
     browser.on_data_table_row_highlighted(DataTable.RowHighlighted(catalogue_table, 0, key))
     assert not current_calls
+
+
+@pytest.mark.parametrize("size", [(80, 24), (150, 45)])
+def test_current_details_survive_filter_and_project_reordering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int]
+) -> None:
+    async def scenario() -> None:
+        browser = app(tmp_path, monkeypatch)
+        snapshot = catalogue()
+        root, agent = snapshot.entries
+        third_id = ThreadId.parse("00000000-0000-7000-8000-000000000003")
+        prefix = "/shared-prefix-which-exceeds-thirty-characters/" + "longsegment/" * 160
+        paths = (prefix + "first\nend", prefix + "second\tend", prefix + "third\x1bend")
+        snapshot = replace(
+            snapshot,
+            entries=(
+                replace(root, cwd=paths[0]),
+                replace(agent, cwd=paths[1]),
+                replace(
+                    root,
+                    id=third_id,
+                    root_id=third_id,
+                    children=(),
+                    cwd=paths[2],
+                    physical_rollouts=(_stored_rollout(third_id, 100),),
+                ),
+            ),
+        )
+        reads: list[int] = []
+
+        def read(_home: Path) -> SessionCatalogue:
+            reads.append(1)
+            return snapshot
+
+        monkeypatch.setattr(ui, "read_session_catalogue", read)
+        async with browser.run_test(size=size) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            await pilot.pause()
+            browser.selected = {ROOT: ROOT, AGENT: ROOT}
+            table = browser.query_one("#sessions", DataTable)
+            old = DataTable.RowHighlighted(
+                table,
+                table.cursor_row,
+                table.coordinate_to_cell_key(table.cursor_coordinate).row_key,
+            )
+            search = browser.query_one("#search", Input)
+            search.focus()
+            search.value = "no matching history"
+            await pilot.pause()
+            assert table.row_count == 0
+            assert str(browser.query_one("#details", Static).content) == ""
+            browser.on_data_table_row_highlighted(old)
+            assert str(browser.query_one("#details", Static).content) == ""
+            search.value = ""
+            await pilot.pause()
+            assert table.row_count
+            assert "Work:" in str(browser.query_one("#details", Static).content)
+            table.move_cursor(row=table.row_count - 1)
+            await pilot.pause()
+            current_details = str(browser.query_one("#details", Static).content)
+            browser.on_data_table_row_highlighted(old)
+            assert str(browser.query_one("#details", Static).content) == current_details
+            assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
+            await _check_current_project_details(browser, pilot)
+            assert reads == [1]
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=30))
+
+
+async def _check_current_project_details(
+    browser: ui.SessionApp, pilot: Pilot[tuple[str, int]]
+) -> None:
+    button = browser.query_one("#project-summary", ui.Button)
+    await browser.on_button_pressed(ui.Button.Pressed(button))
+    await pilot.pause()
+    screen = browser.screen
+    projects = screen.query_one("#project-table", DataTable)
+    assert projects.row_count == 3
+    screen.scroll_end(animate=False)
+    await pilot.pause()
+    initial_suffix = screen.paths[projects.cursor_row].split("/")[-1][:5]
+    assert initial_suffix in browser.export_screenshot()
+    stale = DataTable.RowHighlighted(
+        projects,
+        projects.cursor_row,
+        projects.coordinate_to_cell_key(projects.cursor_coordinate).row_key,
+    )
+    projects.move_cursor(row=2)
+    await pilot.pause()
+    current_details = str(screen.query_one("#project-detail", Static).content)
+    screen.on_data_table_row_highlighted(stale)
+    assert str(screen.query_one("#project-detail", Static).content) == current_details
+    for rank in ("stored_bytes", "closed_agent_bytes"):
+        screen.query_one("#project-rank", Select).value = rank
+        await pilot.pause()
+        for row in range(3):
+            projects.move_cursor(row=row)
+            await pilot.pause()
+            screen.scroll_end(animate=False)
+            await pilot.pause()
+            path = screen.paths[row]
+            escaped = path.encode("unicode_escape").decode()
+            assert escaped in str(screen.query_one("#project-detail", Static).content)
+            assert path.split("/")[-1].split("\n")[0].split("\t")[0].split("\x1b")[0] in (
+                browser.export_screenshot()
+            )
+    expected = screen.paths[projects.cursor_row]
+    screen.on_data_table_row_selected(
+        DataTable.RowSelected(
+            projects,
+            projects.cursor_row,
+            projects.coordinate_to_cell_key(projects.cursor_coordinate).row_key,
+        )
+    )
+    await pilot.pause()
+    assert browser.query_one("#cwd", Select).value == expected
+    assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
