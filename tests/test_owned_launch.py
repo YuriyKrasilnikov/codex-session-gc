@@ -288,22 +288,68 @@ def test_same_child_identity_drift_is_ambiguous(
         child.wait(timeout=2)
 
 
+@pytest.mark.parametrize("replacement", ["missing_marker", "unreadable_environment", "other_uid"])
 def test_readable_replacement_in_the_same_coordinate_is_absent(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
-    """A different start tick is a positive replacement observation in one coordinate."""
-    environment = {"PATH": os.environ["PATH"], OWNED_MARKER_ENV: "replacement-marker"}
-    with _child("import time; time.sleep(2)", environment) as child:
-        identity = observe_owned_child(child.pid, environment)
-        monkeypatch.setattr(
-            process_identity,
-            "_read_identity",
-            lambda *_: replace(identity, start_ticks=identity.start_ticks + 1),
+    pid, environment = _identity_proc(tmp_path, monkeypatch)
+    identity = observe_owned_child(pid, environment)
+    path = tmp_path / str(pid)
+    (path / "stat").write_text(f"{pid} (replacement) " + " ".join(["0"] * 19 + ["43"]))
+    if replacement == "missing_marker":
+        (path / "environ").write_bytes(b"OTHER=value\0")
+    elif replacement == "unreadable_environment":
+        (path / "environ").unlink()
+    else:
+        (path / "status").write_text(f"Uid:\t{os.getuid() + 1}\t0\t0\t0\n")
+    assert child_presence(identity) is Presence.ABSENT
+
+
+def test_presence_rejects_unstable_incarnation_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid, environment = _identity_proc(tmp_path, monkeypatch)
+    identity = observe_owned_child(pid, environment)
+    ticks = iter([43, 44])
+    monkeypatch.setattr(process_identity, "_start_ticks", lambda _: next(ticks))
+    assert child_presence(identity) is Presence.AMBIGUOUS
+
+
+def test_presence_rejects_changed_incarnation_between_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pid, environment = _identity_proc(tmp_path, monkeypatch)
+    identity = observe_owned_child(pid, environment)
+    ticks = iter([42, 42, 43, 43])
+    monkeypatch.setattr(process_identity, "_start_ticks", lambda _: next(ticks))
+    assert child_presence(identity) is Presence.AMBIGUOUS
+
+
+@pytest.mark.parametrize("failure", ["disappeared", "coordinate", "same_marker"])
+def test_presence_refuses_incomplete_or_drifting_observation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    pid, environment = _identity_proc(tmp_path, monkeypatch)
+    identity = observe_owned_child(pid, environment)
+    path = tmp_path / str(pid)
+    if failure == "disappeared":
+        ticks = iter([43, FileNotFoundError()])
+
+        def read_ticks(_path: Path) -> int:
+            value = next(ticks)
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        monkeypatch.setattr(process_identity, "_start_ticks", read_ticks)
+    elif failure == "coordinate":
+        coordinates = iter(
+            [(identity.boot_id, identity.proc_mount), ("changed", identity.proc_mount)]
         )
-        assert child_presence(identity) is Presence.ABSENT
-        assert child.stdin is not None
-        child.stdin.close()
-        child.wait(timeout=2)
+        monkeypatch.setattr(process_identity, "_observer_coordinate", lambda: next(coordinates))
+    else:
+        (path / "environ").write_bytes(b"OTHER=value\0")
+    assert child_presence(identity) is Presence.AMBIGUOUS
 
 
 def test_missing_pid_during_a_changed_observer_view_is_ambiguous(

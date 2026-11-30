@@ -18,13 +18,12 @@ from codex_session_gc.cli.main import main
 from codex_session_gc.domain import GraphSnapshot, LastActivity, UtcCutoff
 from codex_session_gc.execution import closed_work_apply as apply_engine
 from codex_session_gc.execution import closed_work_operation as online
-from codex_session_gc.execution import closed_work_reconcile as lifecycle_observer
+from codex_session_gc.execution import process_identity
 from codex_session_gc.execution.closed_work_profile import (
     ContractRefused,
     load_closed_work_contract,
 )
 from codex_session_gc.execution.confirmed_operation import ConfirmedOperations
-from codex_session_gc.execution.process_identity import Presence
 from codex_session_gc.recovery import (
     AttemptId,
     Payload,
@@ -593,6 +592,8 @@ def test_cli_refuses_noncurrent_unresolved_profile_without_observation_or_redisp
         tmp_path, profile=Payload("test/noncurrent-profile", 1, b"opaque saved bytes")
     )
     receipt = setup[0]
+    _replacement_proc(tmp_path, monkeypatch, setup[5])
+    original = inspect(receipt)[0]
     monkeypatch.setattr(
         online,
         "load_closed_work_contract",
@@ -607,7 +608,7 @@ def test_cli_refuses_noncurrent_unresolved_profile_without_observation_or_redisp
     before = receipt.read_bytes()
     assert main(["reconcile", "--online", "--receipt", str(receipt), "--json"]) == 4
     report = json.loads(capsys.readouterr().out)
-    assert report["outcome"] == "unknown"
+    assert report["outcome"] == "partial"
     assert "current qualified receipt profile" in report["detail"]
     (stored,) = inspect(receipt)
     (unit,) = stored.units
@@ -625,7 +626,10 @@ def test_cli_refuses_noncurrent_unresolved_profile_without_observation_or_redisp
     assert row["finalObservedState"] is None
     assert row["detail"] == report["detail"]
     assert "native=partial" in terminal(report)
-    assert receipt.read_bytes() == before
+    assert receipt.read_bytes() != before
+    assert stored.lifecycle_generation == stored.launch_generation
+    assert stored.units[0].request == original.units[0].request
+    assert stored.units[0].terminal == original.units[0].terminal
 
 
 @pytest.mark.parametrize("terminal_kind", [TerminalKind.CONFIRMED, TerminalKind.PARTIAL])
@@ -678,6 +682,21 @@ def test_wire4_receipt_terminal_metadata_survives_without_old_request_decoder(
     assert json.loads(request.data)["version"] == 4
 
 
+def _replacement_proc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, identity: process_identity.ChildIdentity
+) -> None:
+    proc = tmp_path / "proc"
+    child = proc / str(identity.pid)
+    child.mkdir(parents=True)
+    (child / "stat").write_text(
+        f"{identity.pid} (replacement) " + " ".join(["0"] * 19 + [str(identity.start_ticks + 1)])
+    )
+    (proc / "sys/kernel/random").mkdir(parents=True)
+    (proc / "sys/kernel/random/boot_id").write_text(identity.boot_id)
+    monkeypatch.setattr(process_identity, "_PROC", proc)
+    monkeypatch.setattr(process_identity, "_proc_coordinate", lambda: identity.proc_mount)
+
+
 @pytest.mark.parametrize("kind", [TerminalKind.CONFIRMED, TerminalKind.REFUSED])
 def test_all_final_units_reconcile_lifecycle_without_profile_or_effect_observation(
     tmp_path: Path,
@@ -685,14 +704,14 @@ def test_all_final_units_reconcile_lifecycle_without_profile_or_effect_observati
     capsys: pytest.CaptureFixture[str],
     kind: TerminalKind,
 ) -> None:
-    receipt, attempt, _, request, _, _ = saved_setup(tmp_path, terminal=kind)
+    receipt, attempt, _, request, _, identity = saved_setup(tmp_path, terminal=kind)
     named = tmp_path / f"{attempt.value}.sqlite"
     receipt.rename(named)
     operations = ConfirmedOperations(tmp_path / "home", None, tmp_path)
     before = inspect(named)[0]
     assert before.shutdown is None
     assert operations.status(str(attempt.value))["outcome"] == "unknown"
-    monkeypatch.setattr(lifecycle_observer, "child_presence", lambda _identity: Presence.ABSENT)
+    _replacement_proc(tmp_path, monkeypatch, identity)
 
     def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Final units must not load a profile, observe effects or dispatch")
