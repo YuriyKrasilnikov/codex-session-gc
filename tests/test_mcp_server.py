@@ -1586,7 +1586,9 @@ def test_empty_survivors_never_create_confirmation(
         service = CatalogueService(tmp_path, receipts=tmp_path.parent / "receipts")
         listed = await service.query_catalogue()
         monkeypatch.setattr(mcp_server, "async_preview", no_candidates)
-        monkeypatch.setattr(service.operations, "prepare", lambda *_args: pytest.fail("allocated"))
+        monkeypatch.setattr(
+            mcp_server, "create_declaration", lambda *_args, **_kwargs: pytest.fail("allocated")
+        )
         prepared = await service.prepare_cleanup(listed["snapshot_id"], [_B])
         assert not prepared["can_apply_via_mcp"]
         assert "confirmation" not in prepared
