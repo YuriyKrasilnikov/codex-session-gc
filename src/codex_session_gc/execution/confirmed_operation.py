@@ -70,11 +70,7 @@ class ConfirmedOperations:
 
     def __init__(self, home: Path, helper: Path | None, receipts: Path) -> None:
         """Fix all paths before accepting tool requests."""
-        try:
-            self.home, self.receipts = resolve_receipt_location(home, receipts)
-        except ValueError as error:
-            message = "Receipt storage must be outside the selected home."
-            raise ValueError(message) from error
+        self.home, self.receipts = resolve_receipt_location(home, receipts)
         self.helper = helper.expanduser().absolute() if helper is not None else None
         metadata = self.home.stat()
         self.home_identity = (metadata.st_dev, metadata.st_ino)

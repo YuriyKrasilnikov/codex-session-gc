@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
+from codex_session_gc.execution.confirmed_operation import ConfirmedOperations
 from codex_session_gc.installation import activation
 from codex_session_gc.installation.activation import (
     ActivationError,
@@ -23,6 +26,7 @@ from codex_session_gc.installation.activation import (
     reconcile_activation,
 )
 from codex_session_gc.installation.model import InstallLayout, InstallReceipt
+from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.installation.transaction import InstallationError
 from tests import test_installation_transaction as transaction_fixture
 from tests.test_installation_payload import _bundle as make_bundle
@@ -31,7 +35,6 @@ from tests.test_installation_transaction import _run as run_fixture
 if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import ExitStack
-    from pathlib import Path
     from uuid import UUID
 
 
@@ -355,3 +358,58 @@ def test_mcp_argv_rejects_internal_receipt_before_status(tmp_path: Path) -> None
     alias.symlink_to(home, target_is_directory=True)
     with pytest.raises(ActivationError, match="outside the selected home"):
         mcp_argv(InstallLayout(tmp_path / "missing"), uuid4(), home, alias / "receipts")
+
+
+def test_mcp_argv_rejects_file_receipt_component_before_status(tmp_path: Path) -> None:
+    """Direct command construction preserves the invalid component reason."""
+    home = tmp_path / "home"
+    home.mkdir()
+    file = tmp_path / "file"
+    file.touch()
+    with pytest.raises(ActivationError, match="not a directory") as failure:
+        mcp_argv(InstallLayout(tmp_path / "missing"), uuid4(), home, file / "child")
+    _require(str(file) in str(failure.value), "invalid component omitted")
+
+
+def test_receipt_location_propagates_component_io_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable component is not treated as an absent directory."""
+    home = tmp_path / "home"
+    home.mkdir()
+    external = tmp_path / "external"
+    external.mkdir()
+    original_stat = Path.stat
+
+    def denied(path: Path, *args: object, **kwargs: object) -> object:
+        if path == external:
+            message = "fixture denied"
+            raise PermissionError(message)
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", denied)
+    with pytest.raises(PermissionError, match="fixture denied"):
+        resolve_receipt_location(home, external / "missing")
+
+
+def test_runtime_receipt_location_reports_invalid_component(tmp_path: Path) -> None:
+    """Runtime initialization retains the shared validator's actual refusal reason."""
+    home = tmp_path / "home"
+    home.mkdir()
+    file = tmp_path / "external-file"
+    file.touch()
+    with pytest.raises(ValueError, match="not a directory") as failure:
+        ConfirmedOperations(home, None, file / "child")
+    _require(str(file) in str(failure.value), "invalid component omitted")
+
+
+def test_receipt_location_rejects_non_directory_special_file(tmp_path: Path) -> None:
+    """An existing FIFO cannot be used as receipt storage or an ancestor."""
+    home = tmp_path / "home"
+    home.mkdir()
+    fifo = tmp_path / "fifo"
+    os.mkfifo(fifo)
+    for destination in (fifo, fifo / "child"):
+        with pytest.raises(ValueError, match="not a directory") as failure:
+            resolve_receipt_location(home, destination)
+        _require(str(fifo) in str(failure.value), "invalid component omitted")

@@ -969,3 +969,63 @@ def test_activation_rejects_internal_receipts_before_effects(
         _require(not allowed.exists(), "external receipt directory created")
     else:
         _require(not request.layout.receipts.exists(), "installation receipt created")
+
+
+@pytest.mark.parametrize("kind", ["file", "child", "alias", "parent"])
+@pytest.mark.parametrize("route", ["fresh", "saved"])
+def test_activation_rejects_file_receipt_components_before_effects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, route: str
+) -> None:
+    """Invalid external components leave both activation routes retryable."""
+    request, transport, _ = _frontend_inputs(tmp_path, monkeypatch)
+    file = tmp_path / "external-file"
+    file.write_text("keep")
+    alias = tmp_path / "file-alias"
+    alias.symlink_to(file)
+    paths = {
+        "file": file,
+        "child": file / "missing",
+        "alias": alias,
+        "parent": tmp_path / "other" / ".." / file.name / "missing",
+    }
+    identifier = None
+    record = None
+    if route == "saved":
+        staged = asyncio.run(execute(replace(request, action=Action.STAGE), transport))
+        identifier = UUID(str(staged["installation_id"]))
+        record = request.layout.receipts / f"{identifier}.json"
+        before = record.read_bytes()
+    old = request.layout.base / "manual-old" / "launcher"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("old launcher")
+    old.chmod(0o700)
+    request.bin_link.parent.mkdir(exist_ok=True)
+    request.bin_link.symlink_to(old)
+    offline = FakeTransport({})
+
+    async def forbidden_preflight(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("invalid activation reached verifier preflight")
+
+    monkeypatch.setattr(entry, "preflight_gh", forbidden_preflight)
+    bad = replace(request, receipt_dir=paths[kind], installation_id=identifier)
+    with pytest.raises(InstallerError, match="not a directory") as failure:
+        asyncio.run(execute(bad, offline))
+    _require(str(file) in str(failure.value), "invalid component omitted")
+    _require(not offline.urls, "unexpected network")
+    _require(request.bin_link.resolve() == old, "link changed")
+    _require(old.read_text() == "old launcher", "launcher changed")
+    _require(file.read_text() == "keep", "file changed")
+    if record is not None:
+        _require(record.read_bytes() == before, "staged receipt changed")
+        external = tmp_path / "external-directory"
+        external.mkdir()
+        dir_alias = tmp_path / "directory-alias"
+        dir_alias.symlink_to(external, target_is_directory=True)
+        allowed = dir_alias / "missing" / "tail"
+        result = asyncio.run(
+            execute(replace(bad, receipt_dir=allowed, expected_current=old), offline)
+        )
+        _require(result["status"] == "active", "retry failed")
+        _require(not allowed.exists(), "external receipt directory created")
+    else:
+        _require(not request.layout.receipts.exists(), "installation receipt created")
