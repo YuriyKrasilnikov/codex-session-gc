@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
+from codex_session_gc.cli.console_display import effect_summary_lines
 from codex_session_gc.domain import ExactIds
 from codex_session_gc.execution.closed_work_operation import ExecutionRequest
 from codex_session_gc.execution.closed_work_operation import execute as execute_operation
@@ -95,4 +96,5 @@ def terminal(report: dict[str, Any]) -> str:
             + (f"; witness: {retained['witness']}" if retained.get("witness") else "")
             for retained in row.get("retained", [])
         )
+    lines.extend(effect_summary_lines(report))
     return "\n".join(lines)
