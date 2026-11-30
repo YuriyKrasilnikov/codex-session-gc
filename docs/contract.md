@@ -191,7 +191,10 @@ Confirmed, refused, partial and unknown remain distinct. A confirmed unit follow
 by a skipped/refused unit can produce a partial aggregate. No eligible selected
 history means no helper dispatch or receipt creation. Reconciliation observes
 saved launch ownership and dispatched-unit effects; it never repeats deletion or
-continues undispatched work. CLI and MCP share one effective outcome projection.
+continues undispatched work. CLI and MCP share one effective outcome projection:
+a unit without a recorded request is `not_dispatched` at observation time; a
+recorded request without a terminal outcome or definitive reconciliation remains
+`unknown`.
 Ownership can be reconciled after all unit results are definitive, without changing
 original delivery or shutdown evidence. See [recovery](recovery.md).
 
