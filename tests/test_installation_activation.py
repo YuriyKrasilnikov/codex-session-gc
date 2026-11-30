@@ -8,6 +8,7 @@ import fcntl
 import json
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 
@@ -344,3 +345,13 @@ def test_unknown_switch_result_is_not_recorded_as_active(
         activation_status(layout, identifier) is ActivationStatus.UNKNOWN,
         "unknown result was misclassified",
     )
+
+
+def test_mcp_argv_rejects_internal_receipt_before_status(tmp_path: Path) -> None:
+    """Direct command construction applies the same resolved location rule."""
+    home = tmp_path / "home"
+    home.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(home, target_is_directory=True)
+    with pytest.raises(ActivationError, match="outside the selected home"):
+        mcp_argv(InstallLayout(tmp_path / "missing"), uuid4(), home, alias / "receipts")

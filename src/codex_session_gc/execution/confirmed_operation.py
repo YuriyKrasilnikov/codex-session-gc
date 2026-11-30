@@ -33,6 +33,7 @@ from codex_session_gc.execution.operation_status import project_operation_status
 from codex_session_gc.execution.physical_manifest import decode_targets
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
 from codex_session_gc.execution.timing import Phase, interval, measured_to_thread
+from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.recovery import RecoveryError, inspect
 
 if TYPE_CHECKING:
@@ -69,12 +70,12 @@ class ConfirmedOperations:
 
     def __init__(self, home: Path, helper: Path | None, receipts: Path) -> None:
         """Fix all paths before accepting tool requests."""
-        self.home = home.resolve()
-        self.helper = helper.expanduser().absolute() if helper is not None else None
-        self.receipts = receipts.resolve()
-        if self.receipts == self.home or self.home in self.receipts.parents:
+        try:
+            self.home, self.receipts = resolve_receipt_location(home, receipts)
+        except ValueError as error:
             message = "Receipt storage must be outside the selected home."
-            raise ValueError(message)
+            raise ValueError(message) from error
+        self.helper = helper.expanduser().absolute() if helper is not None else None
         metadata = self.home.stat()
         self.home_identity = (metadata.st_dev, metadata.st_ino)
         self._lock = threading.Lock()
