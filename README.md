@@ -14,7 +14,30 @@ Explicit Guardian histories can also be selected. Their historical parent associ
 does not select or require deletion of the parent. Age is a caller-supplied filter,
 not a fixed retention policy.
 
-## What is new in 0.7.0
+## What is new in 0.7.1
+
+- Interactive date filters and MCP accept calendar dates as UTC midnight and
+  validate timestamps with their timezone. Direct `--cutoff` requires an explicit
+  UTC timestamp. Selection shortcuts and details follow the active catalogue.
+- Whole-work previews include the complete requested selection. CLI and MCP
+  agree on saved unit outcomes and report removal counts and logical bytes only
+  where receipt evidence supports them. A unit without a recorded request is
+  `not_dispatched` at observation time; a recorded request without a terminal
+  outcome or definitive reconciliation remains `unknown`.
+- Saved MCP results remain readable after restart when the helper is unavailable.
+  Cleanup-enabled MCP returns a conditional preview without confirmation when no
+  helper is configured or discovered. Oversized preparation replies are refused
+  before a declaration is registered.
+- Recovery recognizes a replacement process using an old PID when stable
+  incarnation evidence is available. Installed Textual and cleanup-enabled MCP
+  discover the bundled qualified helper when omitted; an explicitly selected
+  helper remains the one used. Receipt directory paths are checked before activation.
+
+The release retains the qualified wire-7 helper and scoped Codex CLI 0.172.0
+support assessment for Ubuntu 26.04 LTS x86_64. Keep earlier consumers while unresolved
+receipts require them. [Compatibility details](docs/compatibility.md)
+
+## What was new in 0.7.0
 
 - Review the complete accumulated selection, including histories outside the
   current filter and unresolved IDs, before previewing cleanup.
@@ -74,7 +97,7 @@ its content scrolls in compact windows.
 
 ## Download and install
 
-The 0.7.0 installation workflow uses a matched Linux x86_64
+The 0.7.1 installation workflow uses a matched Linux x86_64
 bundle and a standard-library installer. Obtain the published assets and independently
 verify their attestations before using them. Python 3.14 or newer, `uv` and a
 separately trusted GitHub CLI (`gh`) are prerequisites. The qualified deployment
@@ -93,10 +116,10 @@ bootstrap before executing it; an unverified installer cannot verify itself:
 set -eu
 mkdir codex-session-gc-download
 cd codex-session-gc-download
-curl --fail --location --output codex-session-gc-installer-0.7.0.pyz \
-  https://github.com/YuriyKrasilnikov/codex-session-gc/releases/download/v0.7.0/codex-session-gc-installer-0.7.0.pyz
+curl --fail --location --output codex-session-gc-installer-0.7.1.pyz \
+  https://github.com/YuriyKrasilnikov/codex-session-gc/releases/download/v0.7.1/codex-session-gc-installer-0.7.1.pyz
 GC_ASSEMBLY_COMMIT=FULL_40_CHARACTER_ASSEMBLY_COMMIT
-gh attestation verify codex-session-gc-installer-0.7.0.pyz \
+gh attestation verify codex-session-gc-installer-0.7.1.pyz \
   --repo YuriyKrasilnikov/codex-session-gc \
   --signer-workflow YuriyKrasilnikov/codex-session-gc/.github/workflows/artifacts.yml \
   --source-digest "$GC_ASSEMBLY_COMMIT" --source-ref refs/heads/main \
@@ -114,13 +137,13 @@ prints an installation ID; retain that exact ID for activation and recovery.
 Substitute your actual existing Codex home and receipt directory:
 
 ```sh
-python3.14 -I codex-session-gc-installer-0.7.0.pyz --release v0.7.0 \
+python3.14 -I codex-session-gc-installer-0.7.1.pyz --release v0.7.1 \
   --action stage --gh /absolute/path/to/gh --uv /absolute/path/to/uv \
   --python /absolute/path/to/python3.14
-python3.14 -I codex-session-gc-installer-0.7.0.pyz --action activate \
+python3.14 -I codex-session-gc-installer-0.7.1.pyz --action activate \
   --installation-id INSTALLATION_UUID --home /absolute/codex-home \
   --receipt-dir /absolute/receipt-directory
-python3.14 -I codex-session-gc-installer-0.7.0.pyz --action status \
+python3.14 -I codex-session-gc-installer-0.7.1.pyz --action status \
   --installation-id INSTALLATION_UUID
 ```
 
@@ -641,8 +664,10 @@ known and exact stored-byte values plus incomplete-history counts. Initial
 are null until preparation.
 The digest binds those inputs; it does not establish human consent. The helper
 and receipt directory are fixed at server startup and cannot be chosen by tools.
-The receipt directory must be outside the selected home. Without `--helper`, the
-server discovers the qualified helper using the same rules as Textual.
+The receipt directory must be outside the selected home. In cleanup-enabled mode,
+without `--helper`, the server discovers the qualified helper using the same rules as Textual. If no helper
+is configured or discovered, preparation returns a conditional report without
+confirmation. Saved references show their prior outcome when a receipt is available.
 
 In current source builds, open **Storage** in Textual for the same whole-home
 overview. Use **Refresh** for a new observation and **Back** to return to your

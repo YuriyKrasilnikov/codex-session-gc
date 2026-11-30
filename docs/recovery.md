@@ -62,8 +62,10 @@ Confirmed, refused, partial and unknown describe different boundaries. Original
 delivery and observed final state remain distinct. `CONFIRMED_FINAL_STATE` means
 selected effects were observed absent within the declared bound; it does not
 attribute every effect to the original invocation or measure reclaimed space.
-CLI and MCP derive the effective outcome from the same saved evidence. Missing
-ownership settlement keeps it unknown. Later positive lifecycle evidence can
+CLI and MCP derive the effective outcome from the same saved evidence. A unit
+without a recorded request is `not_dispatched` at observation time; a recorded
+request without a terminal outcome or definitive reconciliation remains `unknown`.
+Missing ownership settlement keeps the aggregate operation outcome unknown. Later positive lifecycle evidence can
 settle ownership without inventing an original clean-shutdown event. Reviewed
 roots without a journal unit remain skipped; they are not freshly observed. A
 confirmed unit alongside skipped or undispatched work keeps the operation partial.
