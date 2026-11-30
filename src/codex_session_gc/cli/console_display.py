@@ -1,20 +1,17 @@
 # Copyright (c) 2026
 
-"""Safe terminal formatting, qualified helper discovery and receipt allocation."""
+"""Safe terminal formatting and receipt allocation."""
 
 from __future__ import annotations
 
-import hashlib
-import os
 import shlex
-import shutil
-import stat
 import unicodedata
 import uuid
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
+if TYPE_CHECKING:
+    from pathlib import Path
+
 from codex_session_gc.execution.selection_provenance import reviewed_associations
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
 
@@ -27,49 +24,6 @@ def clean(text: object) -> str:
     return "".join(
         c if c.isprintable() and not unicodedata.category(c).startswith("C") else "?" for c in text
     )
-
-
-def discover_helper() -> Path | None:
-    """Find an exact qualified regular executable without launching any candidate."""
-    expected = load_closed_work_contract().binary_sha256
-    repository = Path(__file__).resolve().parents[3]
-    candidates = [repository / "native/build/debug/codex-session-gc-native"]
-    distribution = repository / "dist"
-    if distribution.is_dir():
-        candidates = sorted(distribution.glob("*/codex-session-gc-native")) + candidates
-    for name in ("codex-session-gc-native", "gc-native"):
-        found = shutil.which(name)
-        if found:
-            candidates.append(Path(found))
-    for candidate in candidates:
-        try:
-            named = candidate.lstat()
-            if not stat.S_ISREG(named.st_mode) or not os.access(candidate, os.X_OK):
-                continue
-            descriptor = os.open(candidate, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-            with os.fdopen(descriptor, "rb") as source:
-                initial = os.fstat(source.fileno())
-                if not stat.S_ISREG(initial.st_mode) or initial.st_size > 512 * 1024**2:
-                    continue
-                digest = hashlib.file_digest(source, "sha256").digest()
-                final = os.fstat(source.fileno())
-
-            def identity(value: os.stat_result) -> tuple[int, ...]:
-                return (
-                    value.st_dev,
-                    value.st_ino,
-                    value.st_size,
-                    value.st_mtime_ns,
-                    value.st_ctime_ns,
-                )
-
-            if digest == expected and identity(initial) == identity(final) == identity(
-                candidate.lstat()
-            ):
-                return candidate.resolve()
-        except OSError:
-            continue
-    return None
 
 
 def receipt_path(directory: Path, home: Path) -> Path:

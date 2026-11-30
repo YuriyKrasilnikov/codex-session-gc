@@ -13,6 +13,7 @@ import pytest
 
 from codex_session_gc.cli import console_display as ui
 from codex_session_gc.cli import console_tasks as tasks
+from codex_session_gc.cli import helper_discovery
 from codex_session_gc.cli.main import main
 from codex_session_gc.domain import GuardianAssociation, ThreadId, UtcCutoff
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
@@ -107,14 +108,14 @@ def test_helper_discovery_checks_bytes_without_launch(
     helper.chmod(0o700)
     expected = hashlib.sha256(helper.read_bytes()).digest()
     monkeypatch.setattr(
-        ui,
+        helper_discovery,
         "load_closed_work_contract",
         lambda: SimpleNamespace(binary_sha256=expected),
     )
-    monkeypatch.setattr(ui.shutil, "which", lambda _name: str(helper))
-    assert ui.discover_helper() == helper
+    monkeypatch.setattr(helper_discovery.shutil, "which", lambda _name: str(helper))
+    assert helper_discovery.discover_helper().path == helper
     helper.write_bytes(b"wrong bytes")
-    assert ui.discover_helper() is None
+    assert helper_discovery.discover_helper().path is None
 
 
 def test_non_tty_ui_error_is_clear(capsys: pytest.CaptureFixture[str]) -> None:

@@ -21,7 +21,6 @@ from textual.widgets import Button, DataTable, Footer, Input, RichLog, Select, S
 
 from codex_session_gc.cli.console_display import (
     clean,
-    discover_helper,
     preview_lines,
     receipt_path,
     result_text,
@@ -34,6 +33,7 @@ from codex_session_gc.cli.console_tasks import (
     confirmed_intent,
     parse_cutoff,
 )
+from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
 from codex_session_gc.cli.policy_preview import preview_policy as evaluate_policy
 from codex_session_gc.cli.selection_screen import SelectionScreen
 from codex_session_gc.cli.storage_screen import StorageScreen
@@ -128,7 +128,8 @@ class SessionApp(App[tuple[str, int]]):
     CSS = """
     Screen { layout: vertical; overflow: hidden hidden; }
     #content { height: 1fr; min-height: 0; }
-    #heading, #notice { height: 2; }
+    #heading { height: auto; max-height: 4; overflow-y: auto; }
+    #notice { height: 2; }
     #progress { height: 4; display: none; }
     #root-results { height: 4; display: none; }
     .filters { height: 3; }
@@ -154,14 +155,24 @@ class SessionApp(App[tuple[str, int]]):
         self,
         home: Path,
         cutoff: UtcCutoff | None,
-        helper: Path | None,
+        helper: Path | HelperDiscovery | None,
         receipts: Path,
         rule_path: Path | None = None,
     ) -> None:
         """Bind the chosen directory identity for this interactive session."""
         super().__init__()
-        self.home, self.cutoff, self.helper, self.receipts = home, cutoff, helper, receipts
-        self.rule_path, self.rule_observation = rule_path, ""
+        self.home, self.cutoff, self.receipts, self.rule_path, self.rule_observation = (
+            home,
+            cutoff,
+            receipts,
+            rule_path,
+            "",
+        )
+        self.helper, self.helper_reason, self.helper_qualified = (
+            (helper.path, helper.reason or "No qualified helper found. Supply --helper.", True)
+            if isinstance(helper, HelperDiscovery)
+            else (helper, "No qualified helper found. Supply --helper.", False)
+        )
         self.rule_ids: frozenset[ThreadId] | None = None
         self.rule_cutoff: UtcCutoff | None = None
         try:
@@ -212,7 +223,7 @@ class SessionApp(App[tuple[str, int]]):
     def compose(self) -> ComposeResult:
         """Compose filters, context rows and explicit execution controls."""
         yield Static(
-            "Loading metadata catalogue; histories are read only for explicit preview…",
+            self._heading_text("Loading metadata catalogue…"),
             id="heading",
             markup=False,
         )
@@ -331,6 +342,14 @@ class SessionApp(App[tuple[str, int]]):
                 await self.screen.action_back()
             await self.action_quit()
 
+    def _heading_text(self, catalogue_status: str) -> str:
+        helper_status = (
+            f"Helper {'available' if self.helper_qualified else 'configured'}: {self.helper}"
+            if self.helper is not None
+            else f"Helper unavailable: {self.helper_reason}"
+        )
+        return clean(helper_status) + "\n" + clean(catalogue_status)
+
     def _notice(self, text: str) -> None:
         self.query_one("#notice", Static).update(clean(text))
 
@@ -387,7 +406,7 @@ class SessionApp(App[tuple[str, int]]):
     async def _load(self) -> None:
         if not self._catalogue_is_live():
             return
-        self.query_one("#heading", Static).update("Loading metadata catalogue…")
+        self.query_one("#heading", Static).update(self._heading_text("Loading metadata catalogue…"))
         try:
             catalogue = await asyncio.to_thread(read_session_catalogue, self.home)
             await self._observe_keep()
@@ -416,8 +435,10 @@ class SessionApp(App[tuple[str, int]]):
             if isinstance(previous_directory, str):
                 directory_select.value = previous_directory
             self.query_one("#heading", Static).update(
-                f"{clean(str(self.home))} — {len(catalogue.entries):,} histories. "
-                "Sizes: observed stored file bytes; unknowns retained."
+                self._heading_text(
+                    f"{self.home} — {len(catalogue.entries):,} histories. "
+                    "Sizes: observed stored file bytes; unknowns retained."
+                )
             )
             self._filter()
             if self.rule_path is not None and self.rule_ids is None:
@@ -677,8 +698,11 @@ class SessionApp(App[tuple[str, int]]):
             or self.focused is not self.query_one("#sessions", DataTable)
         ):
             return
+        if self.helper is None:
+            self._notice(self.helper_reason)
+            return
         current = self._current()
-        if current is None or self.helper is None or self.startup_home is None:
+        if current is None or self.startup_home is None:
             self._notice("Choose a history and a matched helper before changing Keep.")
             return
         group, identifier = current
@@ -1210,9 +1234,7 @@ class SessionApp(App[tuple[str, int]]):
         self.dispatching = True
         try:
             if self.helper is None:
-                self._notice(
-                    "No qualified helper found. Supply --helper with the supported binary."
-                )
+                self._notice(self.helper_reason)
                 return
             operation_id = intent.confirmation().operation_id
             self.receipt = receipt_path(self.receipts, self.home)
@@ -1329,10 +1351,11 @@ def run(arguments: argparse.Namespace) -> int:  # noqa: C901
             sys.stderr.write(f"Invalid rule file: {error}\n")
             return 2
     state = Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser()
+    helper = arguments.helper.expanduser().resolve() if arguments.helper else discover_helper()
     app = SessionApp(
         home,
         arguments.cutoff,
-        arguments.helper.expanduser().resolve() if arguments.helper else discover_helper(),
+        helper,
         arguments.receipt_dir or state / "codex-session-gc/receipts",
         rule_path,
     )

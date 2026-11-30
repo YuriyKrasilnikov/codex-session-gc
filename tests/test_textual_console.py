@@ -15,7 +15,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ParamSpec
+from typing import TYPE_CHECKING, Any, ParamSpec, cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -684,6 +684,87 @@ def test_forced_teardown_joins_dispatched_backend(
         assert not browser.dispatching
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("route", ["implicit", "explicit"])
+def test_startup_helper_discovery_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    calls: list[bool] = []
+    observed: list[tuple[Path | None, str]] = []
+
+    def discover() -> ui.HelperDiscovery:
+        calls.append(True)
+        return ui.HelperDiscovery(None, "Installed release helper unavailable: restore release.")
+
+    def finish(browser: ui.SessionApp) -> tuple[str, int]:
+        observed.append((browser.helper, browser._heading_text("loading")))
+        return "Stopped", 0
+
+    monkeypatch.setattr(ui, "discover_helper", discover)
+    monkeypatch.setattr(ui.SessionApp, "run", finish)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    arguments = argparse.Namespace(
+        home=tmp_path,
+        cutoff=CUTOFF,
+        helper=Path("/explicit") if route == "explicit" else None,
+        receipt_dir=tmp_path.parent,
+    )
+    assert ui.run(arguments) == 0
+    assert calls == ([] if route == "explicit" else [True])
+    assert observed[0][0] == (Path("/explicit") if route == "explicit" else None)
+    if route == "implicit":
+        assert "restore release" in observed[0][1]
+    else:
+        assert "Helper configured: /explicit" in observed[0][1]
+
+
+@pytest.mark.parametrize("size", [(80, 24), (150, 45)])
+def test_helper_status_persists_while_browsing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int]
+) -> None:
+    async def scenario() -> None:
+        monkeypatch.setattr(ui, "read_session_catalogue", lambda _home: catalogue())
+        reason = "Installed release helper unavailable: " + "/long-path" * 40 + ". Restore release."
+        browser = ui.SessionApp(
+            tmp_path, CUTOFF, ui.HelperDiscovery(None, reason), tmp_path / "receipts"
+        )
+        async with browser.run_test(size=size) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            await pilot.pause()
+            heading = browser.query_one("#heading", Static)
+            assert reason in str(heading.content)
+            assert heading.region.height <= 4
+            assert browser.query_one("#actions").region.bottom <= size[1]
+            browser.query_one("#search", Input).value = "Website"
+            await pilot.pause()
+            assert reason in str(heading.content)
+            table = browser.query_one("#sessions", DataTable)
+            assert table.row_count > 0
+            table.focus()
+            await pilot.pause()
+            await browser.action_mark_keep()
+            assert reason in str(browser.query_one("#notice", Static).content)
+            await browser._dispatch(cast("Any", None))
+            assert reason in str(browser.query_one("#notice", Static).content)
+
+        available = ui.SessionApp(
+            tmp_path,
+            CUTOFF,
+            ui.HelperDiscovery(Path("/qualified-helper"), None),
+            tmp_path / "receipts",
+        )
+        async with available.run_test(size=size) as pilot:
+            assert available.load_task is not None
+            await available.load_task
+            await pilot.pause()
+            assert "Helper available: /qualified-helper" in str(
+                available.query_one("#heading", Static).content
+            )
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=20))
 
 
 def test_missing_postdispatch_result_is_unknown(
