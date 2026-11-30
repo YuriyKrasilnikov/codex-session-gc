@@ -10,8 +10,10 @@ import pytest
 from codex_session_gc.cli import main as cli
 from codex_session_gc.cli import timing_display
 from codex_session_gc.cli.main import main
+from codex_session_gc.execution import closed_work_facts
 from codex_session_gc.execution.timing import Phase, interval
 from tests.current_storage_fixture import _CHILD, _GRANDCHILD, _MAIN, _native_home, _source
+from tests.test_preview import AGENT, ROOT, work_home
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -201,3 +203,88 @@ def test_module_cli_requires_exact_ids_without_cutoff(tmp_path: Path) -> None:
     report = json.loads(result.stdout)
     assert report["cutoff"] is None
     assert report["selected"] == report["deletions"] == [_GRANDCHILD]
+
+
+def test_whole_root_and_explicit_selection_summarize_retained_histories(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_home(tmp_path)
+    keep_dir = tmp_path / ".codex-session-gc"
+    keep_dir.mkdir()
+    with sqlite3.connect(keep_dir / "keep.sqlite3") as connection:
+        connection.execute("CREATE TABLE kept_threads (thread_id TEXT PRIMARY KEY NOT NULL) STRICT")
+        connection.execute("INSERT INTO kept_threads VALUES (?)", (str(AGENT.value),))
+    calls = 0
+    original = closed_work_facts.read_closed_work_facts
+
+    def observe(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(closed_work_facts, "read_closed_work_facts", observe)
+    base = _arguments(tmp_path)
+    base[-1] = str(ROOT.value)
+    explicit = ["--select-thread", str(ROOT.value), "--select-thread", str(AGENT.value)]
+    reports = []
+    for flags in ([], explicit):
+        assert main([*base, *flags, "--json"]) == 0
+        report = json.loads(capsys.readouterr().out)
+        assert main([*base, *flags]) == 0
+        output = capsys.readouterr().out
+        summary = report["selection_summary"]
+        assert f"Selected histories: 2; {summary['stored_bytes']} stored bytes" in output
+        assert not report["executable"]
+        assert not report["closureCertified"]
+        assert any(item["id"] == str(AGENT.value) for item in report["retained"])
+        reports.append(report)
+    expected_cli_calls = 4
+    assert calls == expected_cli_calls
+    assert reports[0]["selection_summary"] == reports[1]["selection_summary"]
+    for key in ("deletions", "retained", "conditional_reclaim_bytes", "errors"):
+        assert reports[0][key] == reports[1][key]
+
+
+def test_root_summary_preserves_unavailable_size_and_absent_id(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    work_home(tmp_path)
+    next((tmp_path / "sessions").glob(f"*-{AGENT.value}.jsonl")).unlink()
+    known = next((tmp_path / "sessions").glob(f"*-{ROOT.value}.jsonl")).stat().st_size
+    base = _arguments(tmp_path)
+    base[-1] = str(ROOT.value)
+    for flags in ([], ["--select-thread", str(ROOT.value), "--select-thread", str(AGENT.value)]):
+        assert main([*base, *flags, "--json"]) == 0
+        report = json.loads(capsys.readouterr().out)
+        summary = report["selection_summary"]
+        assert (summary["history_count"], summary["known_stored_bytes"]) == (2, known)
+        assert (
+            summary["stored_bytes"],
+            summary["incomplete_history_count"],
+            summary["missing"],
+        ) == (None, 1, 0)
+        assert any(item["reason"] == "owned_history_unavailable" for item in report["retained"])
+        assert not report["errors"]
+        assert not report["executable"]
+        assert main([*base, *flags]) == 0
+        assert f"at least {known} stored bytes; 1 histories incomplete" in capsys.readouterr().out
+    absent = "11111111-1111-4111-8111-111111111111"
+    assert main([*base, "--select-thread", absent, "--json"]) == _UNAVAILABLE_EXIT
+    report = json.loads(capsys.readouterr().out)
+    assert report["selection_summary"]["missing"] == 1
+    assert "selected_thread_outside_closed_work" in report["errors"]
+    assert not report["executable"]
+    assert main([*base, "--select-thread", absent]) == _UNAVAILABLE_EXIT
+    assert "selected_thread_outside_closed_work" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("header", [b"", b"not a supported header\n"])
+def test_root_preview_refuses_empty_or_malformed_header(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], header: bytes
+) -> None:
+    work_home(tmp_path)
+    next((tmp_path / "sessions").glob(f"*-{ROOT.value}.jsonl")).write_bytes(header)
+    base = _arguments(tmp_path)
+    base[-1] = str(ROOT.value)
+    assert main([*base, "--json"]) == _UNAVAILABLE_EXIT
+    assert capsys.readouterr().out
