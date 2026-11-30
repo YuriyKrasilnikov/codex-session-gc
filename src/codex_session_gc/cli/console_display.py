@@ -257,6 +257,13 @@ def result_text(report: dict[str, Any]) -> str:
             f"  Retained {clean(item['threadId'])}: {clean(item['reason'])}"
             for item in row.get("retained", [])
         )
+    lines.extend(effect_summary_lines(report))
+    return "\n".join(lines)
+
+
+def effect_summary_lines(report: dict[str, Any]) -> list[str]:
+    """Format recorded logical effects and recovery guidance for terminal views."""
+    lines: list[str] = []
     effects = report.get("effects")
     if isinstance(effects, dict):
         count = effects["recorded_removed_rollout_count"]
@@ -280,9 +287,17 @@ def result_text(report: dict[str, Any]) -> str:
             f"recommended action: {report.get('recommended_action')}"
         )
     elif report.get("recommended_action"):
+        if "effects" in report:
+            lines.append("Recorded removed files: unavailable")
+            reviewed = report.get("reviewed_logical_bytes")
+            lines.append(
+                f"Reviewed logical bytes: {reviewed if reviewed is not None else 'unavailable'}"
+            )
+        if report.get("observed_at"):
+            lines.append(f"Observed at: {clean(report['observed_at'])}")
         lines.append(f"Recommended action: {clean(report['recommended_action'])}")
     if report.get("recommended_action") == "reconcile" or (
         "recommended_action" not in report and report["outcome"] in {"unknown", "partial"}
     ):
         lines.append("Keep the receipt and reconcile; do not retry automatically.")
-    return "\n".join(lines)
+    return lines

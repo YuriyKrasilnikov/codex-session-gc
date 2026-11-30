@@ -19,17 +19,24 @@ from codex_session_gc.domain import GraphSnapshot, LastActivity, UtcCutoff
 from codex_session_gc.execution import closed_work_apply as apply_engine
 from codex_session_gc.execution import closed_work_operation as online
 from codex_session_gc.execution import closed_work_reconcile as lifecycle_observer
-from codex_session_gc.execution.closed_work_profile import ContractRefused
+from codex_session_gc.execution.closed_work_profile import (
+    ContractRefused,
+    load_closed_work_contract,
+)
 from codex_session_gc.execution.confirmed_operation import ConfirmedOperations
 from codex_session_gc.execution.process_identity import Presence
 from codex_session_gc.recovery import (
+    AttemptId,
     Payload,
     TerminalKind,
+    UnitId,
     inspect,
     record_clean_shutdown,
     record_launch_absence,
     record_lifecycle_resolution,
 )
+from tests import test_closed_work_reconcile as fixture
+from tests.current_storage_fixture import _fixture as original_fixture
 from tests.current_storage_fixture import _id
 from tests.test_closed_work_apply import _setup
 from tests.test_closed_work_reconcile import _delete_selected
@@ -39,7 +46,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-    from codex_session_gc.execution.closed_work_request import ClosedWorkFacts
+    from codex_session_gc.execution.closed_work_request import (
+        ClosedWorkFacts,
+        QualifiedHelperContract,
+    )
+    from codex_session_gc.planning.closed_work import ClosedWorkSelection
 
 
 def _case(
@@ -858,3 +869,118 @@ def test_timed_apply_keeps_observations_out_of_receipt_and_request(
     assert b"timings" not in stored.start.evidence.data
     assert b"timings" not in stored.units[0].request.data
     assert observed.read_text().splitlines() == [str(_id(1).value)]
+
+
+@pytest.mark.parametrize(
+    "case",
+    [("refused", 0, "complete"), ("confirmed", 2, "complete"), ("partial", 1, "partial")],
+)
+def test_reconcile_plain_effects_match_json_from_receipt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    case: tuple[str, int, str],
+) -> None:
+    native_status, expected_count, completeness = case
+
+    def qualified_fixture(
+        path: Path,
+    ) -> tuple[ClosedWorkFacts, ClosedWorkSelection, QualifiedHelperContract]:
+        observation, selection, helper = original_fixture(path)
+        qualified = load_closed_work_contract()
+        return (
+            observation,
+            selection,
+            replace(
+                helper,
+                evidence=qualified.evidence,
+                binary_sha256=qualified.binary_sha256,
+                source_identity=qualified.source_identity,
+            ),
+        )
+
+    monkeypatch.setattr(fixture, "_fixture", qualified_fixture)
+    original = fixture.record_terminal_evidence
+
+    def record_native(
+        path: Path,
+        attempt: AttemptId,
+        unit: UnitId,
+        digest: bytes,
+        kind: TerminalKind,
+        _: Payload,
+    ) -> None:
+        (saved,) = inspect(path)
+        request = saved.units[0].request
+        targets = json.loads(request.data)["targets"]
+        paths = [item["rollout_path"] for target in targets for item in target["rollouts"]]
+        removed = paths if native_status == "confirmed" else paths[:expected_count]
+        payload = Payload(
+            "application/vnd.codex-session-gc.native-outcome+json",
+            1,
+            json.dumps(
+                {
+                    "status": native_status,
+                    "removed_rollouts": removed,
+                    "request_sha256": list(request.digest),
+                }
+            ).encode(),
+        )
+        original(path, attempt, unit, digest, kind, payload)
+
+    monkeypatch.setattr(fixture, "record_terminal_evidence", record_native)
+    kind = {
+        "refused": TerminalKind.REFUSED,
+        "confirmed": TerminalKind.CONFIRMED,
+        "partial": TerminalKind.PARTIAL,
+    }[native_status]
+    receipt, attempt, *_ = saved_setup(tmp_path, terminal=kind)
+    record_clean_shutdown(receipt, attempt, Payload("test/shutdown", 1, b"clean"))
+    _assert_plain_matches_json(receipt, capsys, expected_count, completeness)
+
+
+def _assert_plain_matches_json(
+    receipt: Path, capsys: pytest.CaptureFixture[str], count: int | None, completeness: str
+) -> None:
+    argv = ["reconcile", "--online", "--receipt", str(receipt)]
+    before = receipt.read_bytes() if receipt.exists() else None
+    json_exit = main([*argv, "--json"])
+    report = json.loads(capsys.readouterr().out)
+    plain_exit = main(argv)
+    plain = capsys.readouterr().out
+    assert plain_exit == json_exit
+    effects = report["effects"]
+    if effects is None:
+        assert count is None
+        assert "Recorded removed files: unavailable" in plain
+        assert "Reviewed logical bytes: unavailable" in plain
+        assert f"Recommended action: {report['recommended_action']}" in plain
+        datetime.fromisoformat(report["observed_at"])
+        datetime.fromisoformat(plain.split("Observed at: ", 1)[1].splitlines()[0])
+        assert (receipt.read_bytes() if receipt.exists() else None) == before
+        return
+    assert effects["recorded_removed_rollout_count"] == count
+    assert effects["completeness"] == completeness
+    recorded = (
+        "unavailable"
+        if count is None
+        else (
+            f"{count} files; their logical volume: "
+            f"{effects['recorded_removed_logical_bytes']} bytes"
+        )
+    )
+    assert f"Recorded removed files: {recorded} ({completeness};" in plain
+    assert f"partial units: {effects['partial_unit_count']}" in plain
+    assert f"unavailable units: {effects['unavailable_unit_count']}" in plain
+    reviewed = report["reviewed_logical_bytes"]
+    assert f"Reviewed logical bytes: {reviewed if reviewed is not None else 'unavailable'}" in plain
+    assert f"recommended action: {report['recommended_action']}" in plain
+    datetime.fromisoformat(report["observed_at"])
+    timestamp = plain.split("Observed at: ", 1)[1].split(";", 1)[0]
+    datetime.fromisoformat(timestamp)
+
+
+def test_missing_receipt_plain_effects_match_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _assert_plain_matches_json(tmp_path / "missing.sqlite", capsys, None, "unavailable")
