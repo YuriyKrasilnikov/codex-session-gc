@@ -24,8 +24,8 @@ from mcp.server.mcpserver.context import Context  # noqa: TC002
 from mcp.types import ToolAnnotations
 
 from codex_session_gc import diagnostics
-from codex_session_gc.cli.console_display import discover_helper
 from codex_session_gc.cli.console_tasks import Intent, async_preview, cutoff_text, parse_cutoff
+from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
 from codex_session_gc.cli.mcp_capability import McpCapability
 from codex_session_gc.cli.policy_preview import preview_policy as evaluate_policy
 from codex_session_gc.cli.storage_service import StorageService
@@ -228,7 +228,7 @@ class CatalogueService(CatalogueObservation):
     def __init__(
         self,
         home: Path,
-        helper: Path | None = None,
+        helper: Path | HelperDiscovery | None = None,
         receipts: Path | None = None,
         *,
         capability: McpCapability = McpCapability.CLEANUP,
@@ -238,6 +238,9 @@ class CatalogueService(CatalogueObservation):
         super().__init__(home)
         self.capability = McpCapability(capability)
         self.support_scope = support_scope
+        self.helper_reason = helper.reason if isinstance(helper, HelperDiscovery) else None
+        if isinstance(helper, HelperDiscovery):
+            helper = helper.path
         state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
         self.operations = ConfirmedOperations(
             self.home, helper, receipts or state / "codex-session-gc/receipts"
@@ -320,7 +323,10 @@ class CatalogueService(CatalogueObservation):
                 self.operations.helper,
                 selection,
             )
-        return asdict(report)
+        result = asdict(report)
+        if self.helper_reason is not None and self.operations.helper is None:
+            result["helper"]["detail"] = self.helper_reason
+        return result
 
     async def query_catalogue(  # noqa: PLR0913
         self,
@@ -558,7 +564,8 @@ class CatalogueService(CatalogueObservation):
         self._require_cleanup()
         self._require_startup_home()
         if self.operations.helper is None:
-            raise ValueError("A matched native helper is required to change Keep.")
+            message = self.helper_reason or "A matched native helper is required to change Keep."
+            raise ValueError(message)
         return await asyncio.to_thread(
             change_keep,
             self.home,
@@ -571,6 +578,8 @@ class CatalogueService(CatalogueObservation):
     async def apply_cleanup(self, operation_id: str, digest: str) -> dict[str, Any]:
         """Apply the exact server-held preparation referenced by two unchanged strings."""
         self._require_cleanup()
+        if self.operations.helper is None and self.helper_reason is not None:
+            raise ValueError(self.helper_reason)
         return await self.operations.apply_owned(operation_id, digest)
 
     async def cleanup_status(self, operation_id: str) -> dict[str, Any]:
@@ -626,7 +635,7 @@ async def _observed_call(
 
 def create_server(
     home: Path,
-    helper: Path | None = None,
+    helper: Path | HelperDiscovery | None = None,
     receipts: Path | None = None,
     *,
     capability: McpCapability = McpCapability.CLEANUP,
@@ -634,7 +643,11 @@ def create_server(
 ) -> MCPServer[Any]:
     """Expose browsing and the shared confirmed operation over official SDK stdio."""
     service = CatalogueService(
-        home, helper, receipts, capability=capability, support_scope=support_scope
+        home,
+        helper,
+        receipts,
+        capability=capability,
+        support_scope=support_scope,
     )
 
     @asynccontextmanager
@@ -660,6 +673,12 @@ def create_server(
             "advisory: explicitly select child IDs and prepare and authorize that operation "
             "separately. Observe its result, refresh the catalogue, then prepare the exact "
             "source IDs again and obtain separate authorization before applying them."
+        )
+        + (f" Helper unavailable: {service.helper_reason}" if service.helper_reason else "")
+        + (
+            f" Qualified helper: {helper.path}"
+            if isinstance(helper, HelperDiscovery) and helper.path is not None
+            else ""
         ),
     )
     annotations = ToolAnnotations(
@@ -734,11 +753,16 @@ def run(
 ) -> int:
     """Serve MCP on stdio; stdout is reserved for protocol messages."""
     capability = McpCapability(capability)
-    if capability is McpCapability.CLEANUP and helper is None:
-        helper = discover_helper()
-    create_server(home, helper, receipts, capability=capability, support_scope=support_scope).run(
-        "stdio"
-    )
+    selected: Path | HelperDiscovery | None = helper
+    if capability is McpCapability.CLEANUP and selected is None:
+        selected = discover_helper()
+    create_server(
+        home,
+        selected,
+        receipts,
+        capability=capability,
+        support_scope=support_scope,
+    ).run("stdio")
     return 0
 
 
