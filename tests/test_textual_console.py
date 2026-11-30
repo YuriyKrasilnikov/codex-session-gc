@@ -20,6 +20,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from textual.widgets import DataTable, Input, Select, Static
+from textual.widgets.data_table import RowKey
 
 from codex_session_gc.cli import mcp_server
 from codex_session_gc.cli import textual_console as ui
@@ -1543,3 +1544,90 @@ def test_selection_controls_remain_reachable_with_many_rows_on_narrow_terminal(
             assert len(browser.selected) == 99
 
     asyncio.run(scenario())
+
+
+def test_catalogue_actions_and_row_events_are_scoped_to_active_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        browser = app(tmp_path, monkeypatch)
+        snapshot = catalogue()
+        monkeypatch.setattr(
+            ui,
+            "read_session_catalogue",
+            lambda _home: replace(
+                snapshot, entries=(snapshot.entries[0], replace(snapshot.entries[1], title="Agent"))
+            ),
+        )
+        keep_calls: list[tuple[ThreadId, object]] = []
+        rule_calls: list[bool] = []
+
+        def change(
+            _home: object, _helper: object, identifier: ThreadId, action: object, **_kwargs: object
+        ) -> dict[str, str]:
+            keep_calls.append((identifier, action))
+            return {"status": "ok", "detail": "test"}
+
+        async def run_rule(*, fresh: bool) -> None:
+            rule_calls.append(fresh)
+
+        monkeypatch.setattr(ui, "change_keep", change)
+        monkeypatch.setattr(browser, "_run_rule", run_rule)
+        async with browser.run_test(size=(150, 45)) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            table = browser.query_one("#sessions", DataTable)
+            browser.rule_path = tmp_path / "rule"
+            browser.selected = {AGENT: ROOT}
+            await pilot.click("#selection")
+            await pilot.pause()
+            secondary = browser.screen.query_one("#selection-table", DataTable)
+            assert secondary.row_count == 1
+            secondary.focus()
+            await pilot.press("k", "u", "space", "r")
+            await pilot.pause()
+            assert browser.selected == {AGENT: ROOT}
+            assert not keep_calls
+            assert not rule_calls
+            await pilot.click("#remove-selection")
+            await pilot.pause()
+            assert not browser.selected
+            table.focus()
+            await pilot.press("k", "u", "space", "r")
+            await pilot.pause()
+            assert [item[0] for item in keep_calls] == [ROOT, ROOT]
+            assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
+            assert rule_calls == [True]
+            browser.query_one("#order-target", Select).value = "history"
+            await pilot.pause()
+            table.move_cursor(row=table.get_row_index(f"h:{ROOT.value}"))
+            await pilot.pause()
+            search = browser.query_one("#search", Input)
+            search.focus()
+            assert str(ROOT.value) in str(browser.query_one("#details", Static).content)
+            assert str(AGENT.value) not in str(browser.query_one("#details", Static).content)
+            search.value = "Agent"
+            await pilot.pause()
+            assert browser.focused is search
+            assert str(AGENT.value) in str(browser.query_one("#details", Static).content)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=20))
+
+
+def test_secondary_table_events_cannot_change_catalogue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    browser = app(tmp_path, monkeypatch)
+    catalogue_table = DataTable()
+    other_table = DataTable()
+    current_calls: list[bool] = []
+    monkeypatch.setattr(browser, "query_one", lambda *_args: catalogue_table)
+    monkeypatch.setattr(browser, "_catalogue_active", lambda: True)
+    monkeypatch.setattr(browser, "_current", lambda: current_calls.append(True))
+    key = RowKey("other")
+    browser.on_data_table_row_selected(DataTable.RowSelected(other_table, 0, key))
+    browser.on_data_table_row_highlighted(DataTable.RowHighlighted(other_table, 0, key))
+    monkeypatch.setattr(browser, "_catalogue_active", lambda: False)
+    browser.on_data_table_row_selected(DataTable.RowSelected(catalogue_table, 0, key))
+    browser.on_data_table_row_highlighted(DataTable.RowHighlighted(catalogue_table, 0, key))
+    assert not current_calls
