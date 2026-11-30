@@ -32,9 +32,12 @@ from codex_session_gc.cli.storage_service import StorageService
 from codex_session_gc.cli.summary_display import cwd_label
 from codex_session_gc.compatibility.observation import ImportedSupport
 from codex_session_gc.domain import ArchiveState, ExactIds, ThreadId
+from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
+from codex_session_gc.execution.confirmed_declaration import ReviewedSelection, create_declaration
 from codex_session_gc.execution.confirmed_operation import ConfirmedOperations
 from codex_session_gc.execution.keep_command import KeepAction, change_keep
 from codex_session_gc.execution.keep_store import read_kept_threads
+from codex_session_gc.execution.physical_manifest import decode_targets
 from codex_session_gc.execution.selection_provenance import reviewed_associations
 from codex_session_gc.execution.timing import TimingObserver, observe, worker_wakeup
 from codex_session_gc.installation.model import InstallLayout
@@ -518,14 +521,21 @@ class CatalogueService(CatalogueObservation):
             "source_changed": index.catalogue.source_changed,
             "physical_complete": index.catalogue.physical_complete,
         }
+        declaration = None
         if prepared["can_apply_via_mcp"]:
-            declaration = await asyncio.to_thread(
-                self.operations.prepare,
-                tuple(str(root.value) for root in sorted(roots)),
-                tuple(report["deletions"]),
-                cutoff_text(intent.cutoff),
-                report["physical_manifest"],
-                reviewed_associations(report["guardian_associations"]),
+            selection = ReviewedSelection(
+                roots=tuple(str(root.value) for root in sorted(roots)),
+                selected=tuple(report["deletions"]),
+                cutoff=cutoff_text(intent.cutoff),
+                physical_manifest=decode_targets(report["physical_manifest"]),
+                guardian_associations=reviewed_associations(report["guardian_associations"]),
+            )
+            helper = await asyncio.to_thread(load_closed_work_contract)
+            declaration = create_declaration(
+                selection,
+                operation_id=uuid.uuid4(),
+                home_identity=self.operations.home_identity,
+                helper=helper,
             )
             prepared["confirmation"] = {
                 "operation_id": declaration.operation_id,
@@ -535,6 +545,8 @@ class CatalogueService(CatalogueObservation):
             raise ValueError(
                 "Complete preparation exceeds the response bound; reduce the selection."
             )
+        if declaration is not None:
+            await self.operations.register_owned(declaration)
         return prepared
 
     def _require_startup_home(self) -> None:
