@@ -191,9 +191,16 @@ def child_presence(identity: ChildIdentity) -> Presence:  # noqa: C901, PLR0911
         return _absence_after_coordinate_check(identity)
     except OSError:
         return Presence.AMBIGUOUS
+    start = _stable_incarnation(path, before)
+    if start is None:
+        return Presence.AMBIGUOUS
+    if start != identity.start_ticks:
+        return _absence_after_coordinate_check(identity)
     try:
         observed = _read_identity(identity.pid, identity.marker)
     except IdentityObservationError:
+        return Presence.AMBIGUOUS
+    if observed.start_ticks != start:
         return Presence.AMBIGUOUS
     try:
         after = _observer_coordinate()
@@ -203,12 +210,23 @@ def child_presence(identity: ChildIdentity) -> Presence:  # noqa: C901, PLR0911
         return Presence.AMBIGUOUS
     if _stored_coordinate(observed) != _stored_coordinate(identity):
         return Presence.AMBIGUOUS
-    if observed.start_ticks != identity.start_ticks:
-        return Presence.ABSENT
     if observed == identity:
         return Presence.ALIVE
     # The same process can change its namespace or the observer coordinate.
     return Presence.AMBIGUOUS
+
+
+def _stable_incarnation(path: Path, coordinate: tuple[str, str]) -> int | None:
+    """Observe start ticks without depending on the old child's ownership data."""
+    try:
+        before = _start_ticks(path / "stat")
+        observed_coordinate = _observer_coordinate()
+        after = _start_ticks(path / "stat")
+    except OSError, IndexError, ValueError:
+        return None
+    if observed_coordinate != coordinate or before != after:
+        return None
+    return before
 
 
 def owned_launcher_command(command: ChildCommand, ready_descriptor: int) -> ChildCommand:
