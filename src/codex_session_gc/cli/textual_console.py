@@ -532,6 +532,7 @@ class SessionApp(App[tuple[str, int]]):
                 self._history_row(table, group, entry)
         if table.row_count:
             table.move_cursor(row=min(cursor, table.row_count - 1))
+        self._render_details()
         projection = self._selection_projection()
         self._notice(
             f"{len(self.groups):,} work groups; {len(self.selected):,} exact histories selected "
@@ -581,7 +582,7 @@ class SessionApp(App[tuple[str, int]]):
 
     def _current(self) -> tuple[CatalogueGroup, ThreadId | None] | None:
         table = self.query_one("#sessions", DataTable)
-        if not table.row_count:
+        if not 0 <= table.cursor_row < table.row_count:
             return None
         return self.row_map.get(
             str(table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value)
@@ -596,6 +597,8 @@ class SessionApp(App[tuple[str, int]]):
             "#sessions", DataTable
         ):
             return
+        if not self._event_is_current(event):
+            return
         current = self._current()
         if current and current[1] is None:
             root = current[0].root.id
@@ -608,8 +611,22 @@ class SessionApp(App[tuple[str, int]]):
             "#sessions", DataTable
         ):
             return
+        if self._event_is_current(event):
+            self._render_details()
+
+    def _event_is_current(self, event: DataTable.RowHighlighted | DataTable.RowSelected) -> bool:
+        table = self.query_one("#sessions", DataTable)
+        return (
+            table.row_count > 0
+            and event.cursor_row == table.cursor_row
+            and event.row_key == table.coordinate_to_cell_key(table.cursor_coordinate).row_key
+        )
+
+    def _render_details(self) -> None:
         current = self._current()
-        if current:
+        if current is None:
+            self.query_one("#details", Static).update("")
+        else:
             group, identifier = current
             entry = next((item for item in group.entries if item.id == identifier), group.root)
             lines = [

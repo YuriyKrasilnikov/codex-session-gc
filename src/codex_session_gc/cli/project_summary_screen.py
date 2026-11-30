@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from sys import maxsize
 from typing import ClassVar, Literal, cast
 
 from rich.text import Text
@@ -36,6 +37,7 @@ def _details(b: Breakdown) -> str:
 class ProjectSummaryScreen(Screen[str | None]):
     """Inspect and drill down into an exact stored cwd without changing selection."""
 
+    CSS = "ProjectSummaryScreen { overflow-y: auto; }"
     BINDINGS: ClassVar = [Binding("escape", "back", "Back", priority=True)]
 
     def __init__(self, histories: tuple[SessionEntry, ...]) -> None:
@@ -96,28 +98,40 @@ class ProjectSummaryScreen(Screen[str | None]):
                     str(x.known_stored_bytes) + ("+" if x.stored_bytes is None else "")
                     for x in (b.total, b.main, b.agent, b.guardian, b.unknown, b.closed_agents)
                 ),
+                key=row.cwd,
             )
         if table.row_count:
             table.move_cursor(row=min(cursor, table.row_count - 1))
-            self.query_one("#project-detail", Static).update(
-                Text(_details(summary.projects[table.cursor_row].breakdown))
-            )
+        self._render_detail()
 
     def on_select_changed(self, event: Select.Changed) -> None:
         if event.select.id == "project-rank" and self.is_mounted:
             self._render_summary()
 
-    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+    def _render_detail(self) -> None:
+        table = self.query_one(DataTable)
         summary = self.summary
-        if summary is None:
-            return
-        if event.cursor_row < len(summary.projects):
-            self.query_one("#project-detail", Static).update(
-                Text(_details(summary.projects[event.cursor_row].breakdown))
-            )
+        detail = ""
+        if summary is not None and 0 <= table.cursor_row < len(summary.projects):
+            row = summary.projects[table.cursor_row]
+            detail = f"Directory: {cwd_label(row.cwd, maxsize)[0]}\n{_details(row.breakdown)}"
+        self.query_one("#project-detail", Static).update(Text(detail))
+
+    def _event_is_current(self, event: DataTable.RowHighlighted | DataTable.RowSelected) -> bool:
+        table = self.query_one(DataTable)
+        return (
+            event.data_table is table
+            and table.row_count > 0
+            and event.cursor_row == table.cursor_row
+            and event.row_key == table.coordinate_to_cell_key(table.cursor_coordinate).row_key
+        )
+
+    def on_data_table_row_highlighted(self, event: DataTable.RowHighlighted) -> None:
+        if self._event_is_current(event):
+            self._render_detail()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
-        if event.cursor_row < len(self.paths):
+        if self._event_is_current(event) and 0 <= event.cursor_row < len(self.paths):
             self.dismiss(self.paths[event.cursor_row])
 
     def action_back(self) -> None:
