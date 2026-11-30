@@ -14,7 +14,10 @@ if TYPE_CHECKING:
 from codex_session_gc.execution import receipt_effects
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
 from codex_session_gc.execution.confirmed_declaration import Declaration, schema_version
-from codex_session_gc.execution.operation_status import project_operation_status
+from codex_session_gc.execution.operation_status import (
+    project_operation_status,
+    project_unit_outcome,
+)
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
 from codex_session_gc.recovery import (
     AttemptId,
@@ -33,6 +36,7 @@ from codex_session_gc.recovery import (
     record_dispatch_intent,
     record_launch_intent,
     record_lifecycle_resolution,
+    record_reconciliation_evidence,
     record_terminal_evidence,
 )
 from tests.current_storage_fixture import _fixture, _prepare
@@ -526,3 +530,25 @@ def test_effects_parse_attempt_context_once_independent_of_unit_count(
         calls.clear()
         project_receipt_effects(replace(attempt, units=(unit,) * count))
         assert len(calls) == 1
+
+
+def test_unit_projection_preserves_request_uncertainty_and_definitive_reconciliation(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "receipt.sqlite"
+    attempt = _receipt(path, (None, None))
+    (saved,) = inspect(path)
+    assert [project_unit_outcome(unit) for unit in saved.units] == [
+        "not_dispatched",
+        "not_dispatched",
+    ]
+    unit = saved.units[0].unit.unit_id
+    request = _payload(b"request")
+    record_dispatch_intent(path, attempt, unit, request, request, request)
+    assert project_unit_outcome(inspect(path)[0].units[0]) == "unknown"
+    record_reconciliation_evidence(
+        path, attempt, unit, request.digest, TerminalKind.CONFIRMED, _payload(b"observed")
+    )
+    resolved = inspect(path)[0].units[0]
+    assert resolved.terminal_kind is None
+    assert project_unit_outcome(resolved) == "confirmed"

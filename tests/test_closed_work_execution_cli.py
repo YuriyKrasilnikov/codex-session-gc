@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -15,6 +16,7 @@ import pytest
 
 from codex_session_gc.cli.closed_work_execution import terminal
 from codex_session_gc.cli.main import main
+from codex_session_gc.cli.mcp_server import CatalogueService
 from codex_session_gc.domain import GraphSnapshot, LastActivity, UtcCutoff
 from codex_session_gc.execution import closed_work_apply as apply_engine
 from codex_session_gc.execution import closed_work_operation as online
@@ -1003,3 +1005,58 @@ def test_missing_receipt_plain_effects_match_json(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _assert_plain_matches_json(tmp_path / "missing.sqlite", capsys, None, "unavailable")
+
+
+def test_refused_before_first_request_agrees_across_saved_interfaces(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv, options, observed, _ = _case(tmp_path, monkeypatch)
+    qualified = load_closed_work_contract()
+    profile = json.loads(qualified.evidence.data)
+    profile["binary_sha256"] = list(options["helper"].binary_sha256)
+    profile["source_identity"] = options["helper"].source_identity
+    options["helper"] = replace(
+        options["helper"],
+        evidence=Payload(qualified.evidence.content_type, 1, json.dumps(profile).encode()),
+    )
+    argv.extend(["--closed-work", str(_id(3).value)])
+
+    def refuse(*_args: object, **_kwargs: object) -> None:
+        message = "injected preparation refusal"
+        raise ValueError(message)
+
+    monkeypatch.setattr(apply_engine, "prepare_request", refuse)
+    assert main(argv) == 3
+    immediate = json.loads(capsys.readouterr().out)
+    receipt = options["journal"]
+    (saved,) = inspect(receipt)
+    assert len(saved.units) == 2
+    assert saved.shutdown is not None
+    assert not saved.launches
+    assert all(unit.request is None and unit.terminal is None for unit in saved.units)
+    assert not observed.exists()
+    operation = str(saved.start.attempt_id.value)
+    renamed = receipt.with_name(f"{operation}.sqlite")
+    receipt.rename(renamed)
+    before = renamed.read_bytes()
+    assert main(["reconcile", "--online", "--receipt", str(renamed), "--json"]) == 3
+    cli = json.loads(capsys.readouterr().out)
+    service = CatalogueService(options["codex_home"], receipts=tmp_path)
+
+    async def observe() -> tuple[dict[str, Any], dict[str, Any]]:
+        return await service.cleanup_status(operation), await service.reconcile_cleanup(operation)
+
+    status, reconciled = asyncio.run(observe())
+    assert all(report["outcome"] == "refused" for report in (immediate, cli, status, reconciled))
+    for report in (immediate, cli, reconciled):
+        assert [row["status"] for row in report["roots"]] == ["not_dispatched"] * 2
+    assert [row["outcome"] for row in status["roots"]] == ["not_dispatched"] * 2
+    expected_effects = [row["effects"] for row in immediate["roots"]]
+    for report in (immediate, cli, status, reconciled):
+        assert [row["effects"] for row in report["roots"]] == expected_effects
+        assert all(row["effects"]["evidence_reason"] == "not_dispatched" for row in report["roots"])
+        assert all(row["effects"]["recorded_removed_rollout_count"] == 0 for row in report["roots"])
+        assert all(row["effects"]["recorded_removed_logical_bytes"] == 0 for row in report["roots"])
+    assert renamed.read_bytes() == before
+    assert inspect(renamed)[0] == saved
+    assert not observed.exists()

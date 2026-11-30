@@ -37,7 +37,10 @@ from codex_session_gc.execution.confirmed_declaration import (
     saved_declaration,
     validate_current_declaration,
 )
-from codex_session_gc.execution.operation_status import project_operation_status
+from codex_session_gc.execution.operation_status import (
+    project_operation_status,
+    project_unit_outcome,
+)
 from codex_session_gc.execution.physical_manifest import manifest_bytes, validate_reviewed_manifest
 from codex_session_gc.execution.progress import ProgressChannel, checked_channel
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
@@ -429,13 +432,7 @@ def _attach_effects(report: dict[str, Any], stored: AttemptStatus, outcome: Term
             row["effects"] = effects
             row["finalObservedState"] = effects["observed_final_state"]
             row["originalNativeOutcome"] = unit.terminal_kind.value if unit.terminal_kind else None
-            row["status"] = (
-                unit.effective_terminal_kind.value
-                if unit.effective_terminal_kind
-                else "unknown"
-                if unit.request is not None
-                else "not_dispatched"
-            )
+            row["status"] = project_unit_outcome(unit)
     report.update(projection)
 
 
@@ -495,9 +492,7 @@ def _saved_unit(unit: UnitStatus) -> dict[str, Any]:
         "originalNativeOutcome": unit.terminal_kind.value if unit.terminal_kind else None,
         "finalObservedState": None,
         "observationSource": "saved",
-        "status": unit.effective_terminal_kind.value
-        if unit.effective_terminal_kind
-        else "not_dispatched",
+        "status": project_unit_outcome(unit),
     }
 
 

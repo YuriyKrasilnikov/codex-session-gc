@@ -27,7 +27,10 @@ from codex_session_gc.execution.confirmed_declaration import (
     Declaration,
     validate_current_declaration,
 )
-from codex_session_gc.execution.operation_status import project_operation_status
+from codex_session_gc.execution.operation_status import (
+    project_operation_status,
+    project_unit_outcome,
+)
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
 from codex_session_gc.execution.timing import Phase, interval, measured_to_thread
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
@@ -150,9 +153,7 @@ class ConfirmedOperations:
                     "original_native_outcome": unit.terminal_kind.value
                     if unit.terminal_kind
                     else None,
-                    "outcome": unit.effective_terminal_kind.value
-                    if unit.effective_terminal_kind
-                    else "unknown",
+                    "outcome": project_unit_outcome(unit),
                     "unresolved": unit.unresolved,
                 }
                 for unit in stored.units

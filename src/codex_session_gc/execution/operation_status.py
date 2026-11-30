@@ -12,7 +12,7 @@ from codex_session_gc.recovery import TerminalKind
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-    from codex_session_gc.recovery import AttemptStatus
+    from codex_session_gc.recovery import AttemptStatus, UnitStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +21,13 @@ class OperationStatus:
 
     outcome: TerminalKind
     lifecycle_unresolved: bool
+
+
+def project_unit_outcome(unit: UnitStatus) -> str:
+    """Describe the saved unit observation without changing its evidence."""
+    if unit.effective_terminal_kind is not None:
+        return unit.effective_terminal_kind.value
+    return "unknown" if unit.request is not None else "not_dispatched"
 
 
 def project_operation_status(
