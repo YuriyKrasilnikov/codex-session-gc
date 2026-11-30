@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES, parse_manifest
 from codex_session_gc.installation.model import CompletedInstallation, InstallBinding
 from codex_session_gc.installation.payload import _wheel_binding
+from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.installation.transaction import (
     InstallationError,
     _owned_directory,
@@ -566,6 +567,10 @@ def mcp_argv(
     """Return a verified versioned MCP command without changing client configuration."""
     if not home.is_absolute() or not receipt_dir.is_absolute():
         _fail("MCP paths must be absolute.")
+    try:
+        home, receipt_dir = resolve_receipt_location(home, receipt_dir)
+    except ValueError as error:
+        raise ActivationError(str(error)) from error
     if activation_status(layout, installation_id) is not ActivationStatus.ACTIVE:
         _fail("The installation is not currently activated.")
     with ExitStack() as resources:

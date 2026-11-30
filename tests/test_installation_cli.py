@@ -914,3 +914,58 @@ def test_failed_preintent_activation_can_retry_same_staged_id(
     )
     _require(old.read_text() == "preserve old launcher", "legacy launcher was modified")
     _require(not offline.urls, "saved retry contacted the network")
+
+
+@pytest.mark.parametrize("kind", ["equal", "child", "parent", "alias"])
+@pytest.mark.parametrize("route", ["fresh", "saved"])
+def test_activation_rejects_internal_receipts_before_effects(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str, route: str
+) -> None:
+    """Both activation routes reject resolved internal paths before dispatch."""
+    request, transport, _ = _frontend_inputs(tmp_path, monkeypatch)
+    home = request.home
+    if home is None:
+        pytest.fail("home missing")
+    alias = tmp_path / "home-alias"
+    alias.symlink_to(home, target_is_directory=True)
+    paths = {
+        "equal": home,
+        "child": home / "missing",
+        "parent": home / ".." / home.name / "missing",
+        "alias": alias / "missing",
+    }
+    identifier = None
+    record = None
+    if route == "saved":
+        staged = asyncio.run(execute(replace(request, action=Action.STAGE), transport))
+        identifier = UUID(str(staged["installation_id"]))
+        record = request.layout.receipts / f"{identifier}.json"
+        before = record.read_bytes()
+    old = request.layout.base / "manual-old" / "launcher"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("old launcher")
+    old.chmod(0o700)
+    request.bin_link.parent.mkdir(exist_ok=True)
+    request.bin_link.symlink_to(old)
+    offline = FakeTransport({})
+
+    async def forbidden_preflight(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("invalid activation reached verifier preflight")
+
+    monkeypatch.setattr(entry, "preflight_gh", forbidden_preflight)
+    bad = replace(request, receipt_dir=paths[kind], installation_id=identifier)
+    with pytest.raises(InstallerError, match="outside the selected home"):
+        asyncio.run(execute(bad, offline))
+    _require(not offline.urls, "unexpected network")
+    _require(request.bin_link.resolve() == old, "link changed")
+    _require(old.read_text() == "old launcher", "launcher changed")
+    _require(not (home / "missing").exists(), "internal directory created")
+    if record is not None:
+        _require(record.read_bytes() == before, "staged receipt changed")
+        allowed = tmp_path / "missing-external"
+        retry = replace(bad, receipt_dir=allowed, expected_current=old)
+        result = asyncio.run(execute(retry, offline))
+        _require(result["status"] == "active", "retry failed")
+        _require(not allowed.exists(), "external receipt directory created")
+    else:
+        _require(not request.layout.receipts.exists(), "installation receipt created")

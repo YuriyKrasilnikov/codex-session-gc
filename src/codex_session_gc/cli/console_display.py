@@ -1,5 +1,4 @@
 # Copyright (c) 2026
-# ruff: noqa: EM101, TRY003
 
 """Safe terminal formatting, qualified helper discovery and receipt allocation."""
 
@@ -17,6 +16,7 @@ from typing import Any
 
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
 from codex_session_gc.execution.selection_provenance import reviewed_associations
+from codex_session_gc.installation.receipt_location import resolve_receipt_location
 
 
 def clean(text: object) -> str:
@@ -74,9 +74,7 @@ def discover_helper() -> Path | None:
 
 def receipt_path(directory: Path, home: Path) -> Path:
     """Allocate a unique durable path outside the selected source namespace."""
-    directory = directory.expanduser().resolve()
-    if directory == home or home in directory.parents:
-        raise ValueError("Receipt directory must be outside the selected home.")
+    _, directory = resolve_receipt_location(home, directory)
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     return directory / f"cleanup-{uuid.uuid4()}.sqlite"
 

@@ -15,7 +15,7 @@ import shutil
 import stat
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
@@ -42,6 +42,7 @@ from codex_session_gc.installation.provenance import (
     preflight_gh,
     verify_artifact,
 )
+from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.installation.transaction import (
     InstallationError,
     _owned_directory,
@@ -298,9 +299,22 @@ def _validate_request_context(request: Request) -> None:
         _fail("Activation requires an existing absolute --home and an absolute --receipt-dir.")
 
 
+def _resolved_activation_request(request: Request) -> Request:
+    if request.action is not Action.ACTIVATE:
+        return request
+    if request.home is None or request.receipt_dir is None:
+        _fail("Activation context is incomplete.")
+    try:
+        home, receipt_dir = resolve_receipt_location(request.home, request.receipt_dir)
+    except ValueError as error:
+        raise InstallerError(str(error)) from error
+    return replace(request, home=home, receipt_dir=receipt_dir)
+
+
 async def execute(request: Request, transport: Transport) -> dict[str, object]:
     """Verify and stage one release, optionally switching an explicitly observed CLI link."""
     _validate_request_context(request)
+    request = _resolved_activation_request(request)
     if request.action in (Action.STATUS, Action.RECONCILE):
         return _recover(request)
     if request.installation_id is not None:
