@@ -1,0 +1,118 @@
+# Copyright (c) 2026
+
+"""Bounded observations of known paths beyond database schema checks."""
+
+from __future__ import annotations
+
+import stat
+import time
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+class Presence(StrEnum):
+    """Outcome of the path metadata observation."""
+
+    PRESENT = "present"
+    ABSENT_AT_PATH = "absent_at_path"
+    UNKNOWN = "unknown"
+
+
+class ProfileRelation(StrEnum):
+    """Relation to the loaded database contract."""
+
+    DECLARED_IN_PROFILE = "declared_in_profile"
+    OUTSIDE_PROFILE = "outside_profile"
+    UNKNOWN = "unknown"
+
+
+class ProducerRootObservation(StrEnum):
+    """Whether the producer root was independently observed."""
+
+    NOT_OBSERVED = "not_observed"
+
+
+@dataclass(frozen=True)
+class PathObservation:
+    """One bounded observation of a known path."""
+
+    component: str
+    path: str
+    presence: Presence
+    profile_relation: ProfileRelation
+    observed_at: str
+    detail: str
+    next_action: str
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """Path observations and their limits."""
+
+    inspected_root: str
+    producer_root_observation: ProducerRootObservation
+    observations: tuple[PathObservation, ...]
+    boundary: str = (
+        "Only the named path was checked; this is not a complete inventory, global snapshot, "
+        "proof of store use, or permission to delete."
+    )
+
+
+_COMPONENT = "guardian_v3_board"
+_FILENAME = "message_board_guardian_1.sqlite"
+
+
+def observe_coverage(home: Path, declared_names: set[str] | None, deadline: float) -> Coverage:
+    """Inspect one final path component without following it or opening its contents."""
+    path = home / _FILENAME
+    relation = (
+        ProfileRelation.UNKNOWN
+        if declared_names is None
+        else ProfileRelation.DECLARED_IN_PROFILE
+        if _FILENAME in declared_names
+        else ProfileRelation.OUTSIDE_PROFILE
+    )
+    try:
+        if time.monotonic() >= deadline:
+            message = "Observation exceeded --timeout-seconds"
+            raise TimeoutError(message)
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            mode = None
+        if time.monotonic() >= deadline:
+            message = "Observation exceeded --timeout-seconds"
+            raise TimeoutError(message)
+        if mode is None:
+            presence = Presence.ABSENT_AT_PATH
+            detail = "No file was found at this path; other roots were not checked."
+            action = "Check the effective producer root if this component is expected."
+        elif not stat.S_ISREG(mode):
+            presence = Presence.UNKNOWN
+            detail = "The final path component is not a regular file (a symlink is not followed)."
+            action = "Check the path and effective producer root."
+        else:
+            presence = Presence.PRESENT
+            detail = "A regular file was observed by name; its schema and use were not checked."
+            if relation is ProfileRelation.OUTSIDE_PROFILE:
+                detail += " This additional board is outside the current profile assessment."
+            action = "Establish its use and support before working with it."
+    except OSError as error:
+        presence = Presence.UNKNOWN
+        detail = f"Path observation unavailable: {error}"
+        action = "Check the path, access and effective producer root, then retry."
+    observation = PathObservation(
+        component=_COMPONENT,
+        path=str(path),
+        presence=presence,
+        profile_relation=relation,
+        observed_at=datetime.now(UTC).isoformat(),
+        detail=detail,
+        next_action=action,
+    )
+    return Coverage(str(home), ProducerRootObservation.NOT_OBSERVED, (observation,))

@@ -13,6 +13,7 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from codex_session_gc import sqlite_engine as sqlite3
+from codex_session_gc.compatibility.coverage import Coverage, observe_coverage
 from codex_session_gc.compatibility.observation import (
     BundledSupport,
     SourceSupportObservation,
@@ -84,6 +85,7 @@ class DoctorReport:
     helper: Observation
     databases: tuple[Observation, ...]
     source_support: SourceSupportObservation
+    coverage: Coverage
     recorded_verification: dict[str, object] | None = None
     selected_support: dict[str, str] | None = None
     kind: str = "compatibility_observations"
@@ -283,17 +285,18 @@ def inspect_selected_compatibility(
     except ContractRefused as error:
         support, recorded = _support_observation(selection, None, producer, budget)
         return DoctorReport(
-            Observation("profile", None, Status.UNKNOWN, str(error)),
-            Observation(
+            profile=Observation("profile", None, Status.UNKNOWN, str(error)),
+            helper=Observation(
                 "helper",
                 str(helper) if helper else None,
                 Status.UNKNOWN,
                 "A valid installed profile is required before comparing helper bytes.",
             ),
-            (),
-            support,
-            recorded,
-            _selected_support(selection),
+            databases=(),
+            source_support=support,
+            coverage=observe_coverage(home, None, deadline),
+            recorded_verification=recorded,
+            selected_support=_selected_support(selection),
         )
     profile_observation = Observation(
         "profile",
@@ -312,12 +315,13 @@ def inspect_selected_compatibility(
             selection, contract.evidence.data, producer, budget, held
         )
     return DoctorReport(
-        profile_observation,
-        helper_observation,
-        database_observations,
-        support,
-        recorded,
-        _selected_support(selection),
+        profile=profile_observation,
+        helper=helper_observation,
+        databases=database_observations,
+        source_support=support,
+        coverage=observe_coverage(home, {item.kind.value for item in contract.databases}, deadline),
+        recorded_verification=recorded,
+        selected_support=_selected_support(selection),
     )
 
 
@@ -332,6 +336,19 @@ def terminal(report: DoctorReport) -> str:
             lines.append(f"  SHA-256: {item.sha256}")
         if item.expected_sha256 is not None:
             lines.append(f"  Expected SHA-256: {item.expected_sha256}")
+    coverage = report.coverage
+    lines.append(f"coverage: {coverage.boundary}")
+    lines.append(f"  Inspected root: {coverage.inspected_root}")
+    lines.append(f"  Producer root: {coverage.producer_root_observation}")
+    for path_observation in coverage.observations:
+        lines.append(
+            f"  {path_observation.component}: {path_observation.presence}; "
+            f"profile: {path_observation.profile_relation}"
+        )
+        lines.append(f"    Path: {path_observation.path}")
+        lines.append(f"    Observed at: {path_observation.observed_at}")
+        lines.append(f"    {path_observation.detail}")
+        lines.append(f"    Next: {path_observation.next_action}")
     support = report.source_support
     lines.append(f"source support: {support.availability} — {support.detail}")
     lines.append(f"  Origin: {support.origin}")

@@ -126,6 +126,30 @@ named by that profile. Add `--json` for structured observations. The schema
 comparator is shared with cleanup preparation and reconciliation; the catalogue's
 weaker advisory column/foreign-key check remains distinct.
 
+The `coverage` report identifies the `inspected_root` and reports
+`producer_root_observation` as `not_observed`: doctor does not discover the
+producer's effective root. Its `observations` describe the known path
+`message_board_guardian_1.sqlite` under that home as `guardian_v3_board`.
+Each observation includes the path, `presence`, `profile_relation`,
+`observed_at`, `detail` and `next_action`. The timestamp applies to that
+observation alone, not to a consistent snapshot of the home.
+
+`present` means a regular file was observed by name, including an empty file;
+its schema and use were not checked by this observation. `absent_at_path`
+means only that this named path was absent; other roots were not checked.
+`unknown` includes inaccessible paths, other I/O errors, a non-regular final
+component, a final symlink or an exhausted deadline. The final symlink is not
+followed. `profile_relation` is `declared_in_profile`, `outside_profile`, or
+`unknown` when the profile is unavailable. A declared path still requires the
+separate database schema result. For a present board outside the profile,
+establish its use and support before working with it.
+
+This named-path observation is not an inventory, a global snapshot, proof of
+store use or permission to delete. It does not change cleanup admission or
+doctor's existing exit codes: 0 for matching checks, 1 for a mismatch and 3
+for unknown checks when no mismatch takes precedence. The same coverage is
+available in CLI JSON and MCP `compatibility_status`.
+
 A loaded profile describes the installed package's existing qualification; loading
 it does not qualify new bytes. The helper must be a regular executable with the
 exact declared digest and unchanged observed identity. Missing optional databases
