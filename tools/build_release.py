@@ -101,7 +101,8 @@ def current_artifacts(
     identity = wheel_identity(wheel)
     version, python_requirement, dependencies, raw_contract, _ = identity
     project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
-    if Version(version) != Version(project["version"]):
+    mapped = source_map.verify_wheel(wheel, root)
+    if Version(version) != Version(mapped.version):
         raise ValueError("Wheel version differs from the current source project.")
     if SpecifierSet(python_requirement) != SpecifierSet(project["requires-python"]):
         raise ValueError("Wheel Python requirement differs from the current source project.")
@@ -109,7 +110,6 @@ def current_artifacts(
         raise ValueError("Wheel dependencies differ from the current source project.")
     if raw_contract != (root / "src" / CONTRACT).read_bytes():
         raise ValueError("Wheel raw profile differs from the current source contract.")
-    mapped = source_map.verify_wheel(wheel, root)
     return (*identity, mapped)
 
 

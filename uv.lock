@@ -171,7 +171,6 @@ wheels = [
 
 [[package]]
 name = "codex-session-gc"
-version = "0.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "mcp" },

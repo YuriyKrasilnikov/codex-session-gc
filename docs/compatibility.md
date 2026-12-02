@@ -150,6 +150,13 @@ binary has not been independently bound to that source commit.
 
 ## Read-only compatibility observations
 
+`codex-session-gc --version` identifies the running GC package. MCP reports
+that same GC version in `serverInfo.version` and `compatibility_status.gc_version`
+in both server modes, whether bundled or imported support is selected. The GC
+version identifies the responding package; it is separate from the Codex
+version and the scoped producer support assessment below. Source and built
+packages use the same package version declaration.
+
 `doctor --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native`
 reports the installed raw profile hash and source identity, the supplied helper's
 expected/observed digest, and exact schema/migration matches for each database

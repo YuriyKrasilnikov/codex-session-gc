@@ -16,6 +16,10 @@ not a fixed retention policy.
 
 ## What is new in 0.8.0
 
+`codex-session-gc --version` reports the version of the running GC package.
+MCP clients can read the same version in `serverInfo.version` and in the
+`gc_version` field of `compatibility_status`, in both server modes.
+
 The bundled assessment covers selected stopped local Codex CLI 0.173.0 work
 within the stated conditions, using the existing qualified helper and profile.
 Doctor and MCP now report a named-path observation for the separate Guardian V3

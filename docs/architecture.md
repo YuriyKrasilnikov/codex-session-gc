@@ -72,6 +72,12 @@ digests within that scope; omitting both uses bundled support. Each call reads
 the selected evidence afresh, so changing those digests does not require a
 server restart or create a latest-record pointer.
 
+The running GC package declares one version used by the CLI and MCP server.
+MCP exposes it in `serverInfo.version` and `compatibility_status.gc_version`
+for either capability and support selection. It identifies the responding GC,
+not the supported Codex producer. Hatch uses the same declaration for source
+and wheel metadata.
+
 Execution accepts only the concrete local progress channel before effects. The
 native request, profile and receipt formats carry no progress observer. Python
 publishes one operation event and at most two events per processed root at existing

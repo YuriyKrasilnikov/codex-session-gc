@@ -12,6 +12,7 @@ import py_compile
 import tarfile
 import zipfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from hatchling.builders.sdist import SdistBuilder
@@ -19,6 +20,9 @@ from hatchling.builders.wheel import WheelBuilder
 
 from tests.test_release import _inputs, _run, _write_wheel
 from tools import build_release, ci_native, ci_release, source_map
+
+if TYPE_CHECKING:
+    from typing import IO, Any
 
 DIST_INFO = "codex_session_gc-1.2.3.dist-info"
 
@@ -487,3 +491,140 @@ def test_release_archive_rejects_old_format_and_undeclared_files(
     (bundle / "unexpected").write_bytes(b"unlisted")
     with pytest.raises(ValueError, match="undeclared"):
         build_release.archive_release(bundle, tmp_path / "extra.tar.gz")
+
+
+def test_dynamic_version_source_follows_project_configuration(tmp_path: Path) -> None:
+    """A declared included version file can move without changing the mapper."""
+    root = tmp_path / "source"
+    root.mkdir()
+    _inputs(root)
+    config = root / "pyproject.toml"
+    config.write_text(
+        config.read_text().replace(
+            'path="src/codex_session_gc/_version.py"',
+            'path="src/codex_session_gc/version.py"\nsource="regex"\n'
+            'pattern="VERSION = [\\"\'](?P<version>[^\\"\']+)"',
+        )
+    )
+    (root / "src/codex_session_gc/version.py").write_text('VERSION = "1.2.3"\n')
+    wheel = Path(next(WheelBuilder(str(root)).build(directory=str(root / "out"))))
+    sdist = Path(next(SdistBuilder(str(root)).build(directory=str(root / "out"))))
+    source_map.verify_wheel(wheel, root)
+    source_map.verify_sdist(sdist, root)
+    (root / "src/codex_session_gc/version.py").write_text('VERSION = "1.2.4"\n')
+    with pytest.raises(source_map.ArtifactError):
+        source_map.verify_wheel(wheel, root)
+    with pytest.raises(source_map.ArtifactError):
+        source_map.verify_sdist(sdist, root)
+
+
+@pytest.mark.parametrize("kind", ["external", "symlink", "excluded", "hatch_toml", "custom"])
+def test_unqualified_dynamic_version_is_refused_before_resolution(
+    tmp_path: Path, kind: str
+) -> None:
+    """Version inputs must be local, included, and use only the declared regex provider."""
+    root = tmp_path / "source"
+    root.mkdir()
+    _inputs(root)
+    config = root / "pyproject.toml"
+    original = 'path="src/codex_session_gc/_version.py"'
+    outside = tmp_path / "outside.py"
+    outside.write_text('__version__ = "1.2.3"\n')
+    if kind == "external":
+        config.write_text(config.read_text().replace(original, 'path="../outside.py"'))
+    elif kind == "symlink":
+        link = root / "src/codex_session_gc/linked.py"
+        link.symlink_to(outside)
+        config.write_text(
+            config.read_text().replace(original, 'path="src/codex_session_gc/linked.py"')
+        )
+    elif kind == "excluded":
+        (root / "unselected.py").write_text('__version__ = "1.2.3"\n')
+        config.write_text(config.read_text().replace(original, 'path="unselected.py"'))
+    elif kind == "hatch_toml":
+        (root / "hatch.toml").write_text('[version]\npath="../outside.py"\n')
+    else:
+        marker = root / "provider-ran"
+        (root / "hatch_build.py").write_text(
+            f"from pathlib import Path\nPath({str(marker)!r}).touch()\n"
+        )
+        config.write_text(config.read_text().replace(original, original + '\nsource="custom"'))
+    with pytest.raises(source_map.ArtifactError):
+        source_map.source_map(root, source_map.Target.WHEEL)
+    if kind == "custom":
+        _equal(marker.exists(), expected=False)
+
+
+def test_stale_sdist_metadata_cannot_override_the_version_source(tmp_path: Path) -> None:
+    """A wheel built from stale PKG-INFO cannot disagree with its shipped version file."""
+    root = tmp_path / "source"
+    root.mkdir()
+    _inputs(root)
+    sdist = Path(next(SdistBuilder(str(root)).build(directory=str(tmp_path))))
+    extracted = tmp_path / "extracted"
+    with tarfile.open(sdist, "r:gz") as archive:
+        archive.extractall(extracted, filter="data")
+    selected = extracted / "codex_session_gc-1.2.3"
+    source_map.verify_sdist(sdist, root)
+    normal_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
+    source_map.verify_wheel(normal_wheel, selected)
+    (selected / "src/codex_session_gc/_version.py").write_text('__version__ = "1.2.4"\n')
+    stale_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
+    with pytest.raises(source_map.ArtifactError, match="version source differs"):
+        source_map.verify_wheel(stale_wheel, selected)
+
+    pkg_info = selected / "PKG-INFO"
+    pkg_info.write_text(pkg_info.read_text().replace("Version: 1.2.3", "Version: 0.8.0"))
+    (selected / "src/codex_session_gc/_version.py").write_text('__version__ = "0.8"\n')
+    equivalent_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
+    with pytest.raises(source_map.ArtifactError, match="version source differs"):
+        source_map.verify_wheel(equivalent_wheel, selected)
+
+
+@pytest.mark.parametrize("kind", ["symlink", "directory"])
+def test_unqualified_pkg_info_refuses_before_builder(tmp_path: Path, kind: str) -> None:
+    """Hatch cannot follow linked or nonregular supplemental metadata."""
+    root = tmp_path / "source"
+    root.mkdir()
+    _inputs(root)
+    pkg_info = root / "PKG-INFO"
+    if kind == "symlink":
+        outside = tmp_path / "outside"
+        outside.write_text("Metadata-Version: 2.5\nVersion: 1.2.3\n")
+        pkg_info.symlink_to(outside)
+    else:
+        pkg_info.mkdir()
+    with pytest.raises(source_map.ArtifactError, match="PKG-INFO"):
+        source_map.source_map(root, source_map.Target.WHEEL)
+
+
+def test_excluded_version_source_is_not_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An excluded version source is refused without consuming its contents."""
+    root = tmp_path / "source"
+    root.mkdir()
+    _inputs(root)
+    excluded = root / "unselected.py"
+    excluded.write_text('__version__ = "1.2.3"\n')
+    config = root / "pyproject.toml"
+    config.write_text(
+        config.read_text().replace(
+            'path="src/codex_session_gc/_version.py"', 'path="unselected.py"'
+        )
+    )
+    original_open = Path.open
+
+    def checked_open(
+        path: Path,
+        mode: str = "r",
+        buffering: int = -1,
+        **kwargs: str | None,
+    ) -> IO[Any]:
+        if path == excluded:
+            pytest.fail("Excluded version source was opened")
+        return original_open(path, mode, buffering, **kwargs)
+
+    monkeypatch.setattr(Path, "open", checked_open)
+    with pytest.raises(source_map.ArtifactError, match="must belong"):
+        source_map.source_map(root, source_map.Target.WHEEL)
