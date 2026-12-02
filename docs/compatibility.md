@@ -11,6 +11,37 @@ The pinned native source is OpenAI Codex commit
 source profile uses wire 7 for dated and exact-ID selections. Its qualification
 covers the separate helper and the documented storage boundaries.
 
+## 0.8.0 contract
+
+The bundled `supported_within_scope` assessment covers selected stopped
+persistent local stock Codex CLI 0.173.0 work on the qualified Ubuntu 26.04 LTS
+x86_64 host. It reuses the wire-7 helper, raw profile and native inputs from
+0.7.1. Related selected-thread metadata updates and history-reference
+publication must finish before cleanup; guard acquisition does not certify
+completion. Unrelated work may continue on the qualified local filesystem.
+
+Stock cases with a scripted local provider exercised V1 legacy, V2 legacy and
+V2 paginated histories. They observed live-writer refusal and exact stopped
+child cleanup with retained and unrelated work. An installed CLI Keep case used
+stock-created storage. Retained parent and fork bytes and fresh stock reads were
+observed; a revert produced a distinct physical identity. These are bounded
+observations, not proof of the complete lifecycle or producer build provenance.
+The full automated source comparison remains UNKNOWN.
+
+After selected-child cleanup and cold resume, a separate fixture retained the
+parent and fork settings fields under their explicit configurations. It did not
+measure full rollout byte equality or exercise implicit storage-sender fallback.
+Stock compression and reading were observed after cleanup; cleanup of a
+compressed rollout was not established by that case.
+
+The separate Guardian V3 file-backed board, specialized Guardian owner policy,
+actual rollback materialization and migration, and live realtime transport remain
+outside this assessment. Doctor reports a named-path observation under its
+selected home, but does not establish the producer's effective root, the file's
+use or permission to clean it. NFS, cross-host behavior and concurrent offline
+cutover are also outside the assessment. Retain earlier consumers as long as
+unresolved receipts require them.
+
 ## 0.6.1 contract
 
 The bundled `supported_within_scope` record covers selected stopped persistent

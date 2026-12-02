@@ -26,6 +26,7 @@ from unittest.mock import patch
 STOCK_SHA256_BY_VERSION = {
     '0.171.0': 'b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0',
     '0.172.0': 'ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d',
+    '0.173.0': 'fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63',
 }
 MAX_TRACE = 16 * 1024 * 1024
 MAX_RPC_LINE = 4 * 1024 * 1024
