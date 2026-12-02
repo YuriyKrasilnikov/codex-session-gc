@@ -20,6 +20,11 @@ not a fixed retention policy.
 MCP clients can read the same version in `serverInfo.version` and in the
 `gc_version` field of `compatibility_status`, in both server modes.
 
+Textual now shows rule matches without preparing a physical cleanup plan until
+you review the selection. Review refreshes the prior selection and prepares one
+fresh confirmation. Large selections with 500 or more roots can also be
+prepared without the previous SQL limit on the initial root list.
+
 The bundled assessment covers selected stopped local Codex CLI 0.173.0 work
 within the stated conditions, using the existing qualified helper and profile.
 Doctor and MCP now report a named-path observation for the separate Guardian V3
@@ -462,9 +467,12 @@ codex-session-gc ui --home /absolute/codex-home --rule /absolute/rule.json
 
 The report shows exact matches, retained histories and conditional deletion
 candidates. Textual uses `r` to start a new evaluation. When proceeding from a
-rule selection to review, Textual refreshes the observed facts and narrows
-the original IDs using the frozen cutoff. Press `r` to review newly eligible
-histories with a new clock reference.
+rule selection to review, Textual refreshes the observed facts, narrows the
+previously selected rule IDs using the frozen cutoff, and prepares one fresh
+confirmation for the surviving selection. Opening a rule and pressing `r` show
+matches without preparing a physical cleanup plan. Press `r` to review newly
+eligible histories with a new clock reference. CLI and MCP policy previews still
+include their full physical result.
 
 MCP `preview_policy` takes the same JSON object as its `rule` argument. To
 refresh a prior evaluation, supply its `prior_ids` and, for an age rule, its
@@ -482,6 +490,8 @@ Measurements are separate from selection, confirmation and saved receipts.
 
 Textual shows the current stage while preview or cleanup is running. Preview
 can report both caller wait and work measured inside its read-only subprocess.
+For rule review, the total elapsed time includes refreshing the rule and
+catalogue through the displayed ready, empty, error or cancelled result.
 MCP clients that supply a progress token receive request-scoped notifications
 with measured stages and counts. Worker elapsed time is contained within
 caller wait. Missed notifications do not change the returned operation result.

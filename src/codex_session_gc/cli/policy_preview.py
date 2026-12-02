@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -18,18 +19,29 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_session_gc.domain import ThreadId
-    from codex_session_gc.inventory.selection_rule import SelectionRule
+    from codex_session_gc.inventory.selection_rule import RuleEvaluation, SelectionRule
 
 
-def preview_policy(
+@dataclass(frozen=True, slots=True)
+class RuleObservation:
+    """A detached catalogue evaluation without a physical plan."""
+
+    home: Path
+    identity: tuple[int, int]
+    rule: SelectionRule
+    evaluation: RuleEvaluation
+    report: dict[str, Any]
+
+
+def observe_policy(
     home: Path,
     rule: SelectionRule,
     *,
     evaluated_at: datetime | None = None,
     prior_ids: frozenset[ThreadId] | None = None,
     prior_cutoff: datetime | None = None,
-) -> dict[str, Any]:
-    """Observe and plan exactly the current rule matches without minting authority."""
+) -> RuleObservation:
+    """Evaluate a rule against one fresh catalogue without planning physical work."""
     home = home.expanduser().resolve(strict=True)
     initial = home.stat()
     identity = (initial.st_dev, initial.st_ino)
@@ -42,7 +54,6 @@ def preview_policy(
         prior_ids=prior_ids,
         prior_cutoff=prior_cutoff,
     )
-    ids = frozenset(evaluation.rule_matches)
 
     def text_id(value: ThreadId) -> str:
         return str(value.value)
@@ -85,16 +96,39 @@ def preview_policy(
         report["errors"].append("Catalogue observation is unavailable or stale.")
     elif evaluation.unresolved_ids:
         report["errors"].append("Some rule matches have unresolved work roots.")
-    elif ids:
+    final = home.stat()
+    if (final.st_dev, final.st_ino) != identity:
+        raise ValueError("The home identity changed during rule preview.")
+    return RuleObservation(home, identity, rule, evaluation, report)
+
+
+def preview_policy(
+    home: Path,
+    rule: SelectionRule,
+    *,
+    evaluated_at: datetime | None = None,
+    prior_ids: frozenset[ThreadId] | None = None,
+    prior_cutoff: datetime | None = None,
+) -> dict[str, Any]:
+    """Observe and plan exactly the current rule matches without minting authority."""
+    observation = observe_policy(
+        home, rule, evaluated_at=evaluated_at, prior_ids=prior_ids, prior_cutoff=prior_cutoff
+    )
+    evaluation = observation.evaluation
+    report = observation.report
+    ids = frozenset(evaluation.rule_matches)
+    if not report["errors"] and ids:
         policy = UtcCutoff(evaluation.cutoff) if evaluation.cutoff else ExactIds(ids)
-        planned = preview_selection(home, policy, frozenset(evaluation.matched_roots), ids)
-        if tuple(planned.get("home_identity", ())) != identity:
+        planned = preview_selection(
+            observation.home, policy, frozenset(evaluation.matched_roots), ids
+        )
+        if tuple(planned.get("home_identity", ())) != observation.identity:
             raise ValueError("The home identity changed between rule observation and preview.")
-        if not set(planned["deletions"]) <= {text_id(x) for x in ids}:
+        if not set(planned["deletions"]) <= {str(x.value) for x in ids}:
             raise ValueError("Planner returned candidates outside the rule matches.")
         report.update(planned)
         report["kind"] = "policy_preview"
-    final = home.stat()
-    if (final.st_dev, final.st_ino) != identity:
+    final = observation.home.stat()
+    if (final.st_dev, final.st_ino) != observation.identity:
         raise ValueError("The home identity changed during rule preview.")
     return report
