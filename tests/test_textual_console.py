@@ -22,7 +22,7 @@ import pytest
 from textual.widgets import DataTable, Input, Select, Static
 from textual.widgets.data_table import RowKey
 
-from codex_session_gc.cli import mcp_server
+from codex_session_gc.cli import mcp_server, policy_preview
 from codex_session_gc.cli import textual_console as ui
 from codex_session_gc.cli.console_tasks import PreviewMode
 from codex_session_gc.cli.main import main
@@ -587,7 +587,7 @@ def test_review_locks_selection_and_resets_confirmation(
             await pilot.pause()
             first_timing = browser.timing
             assert first_timing is not None
-            assert "timings:" in str(browser.query_one("#review-text", Static).render())
+            assert "timings:" in str(browser.query_one("#review-timing", Static).render())
             browser.query_one("#confirm", Input).value = "DELETE"
             assert browser.query_one("#clear").disabled
             assert browser.query_one("#refresh").disabled
@@ -1503,7 +1503,7 @@ def test_rule_review_refresh_cannot_expand_prior_selection(
 
     def evaluate(
         home: Path, _rule: object, *, prior_ids: frozenset[ThreadId] | None, prior_cutoff: object
-    ) -> dict[str, Any]:
+    ) -> SimpleNamespace:
         assert prior_cutoff is None if prior_ids is None else prior_cutoff == CUTOFF.timestamp
         calls.append(prior_ids)
         matches = (
@@ -1512,18 +1512,22 @@ def test_rule_review_refresh_cannot_expand_prior_selection(
             else [item for item in (ROOT, AGENT) if item in prior_ids and item != AGENT]
         )
         metadata = home.stat()
-        return {
-            "home_identity": [metadata.st_dev, metadata.st_ino],
-            "rule_matches": [str(x.value) for x in matches],
-            "match_roots": {str(x.value): str(ROOT.value) for x in matches},
-            "cutoff": CUTOFF.timestamp.isoformat(),
-            "evaluated_at": "2030-02-01T00:00:00+00:00",
-            "removed_ids": [str(AGENT.value)] if prior_ids else [],
-            "errors": [],
-            "unresolved_ids": [],
-        }
+        return SimpleNamespace(
+            identity=(metadata.st_dev, metadata.st_ino),
+            rule=_rule,
+            report={
+                "home_identity": [metadata.st_dev, metadata.st_ino],
+                "rule_matches": [str(x.value) for x in matches],
+                "match_roots": {str(x.value): str(ROOT.value) for x in matches},
+                "cutoff": CUTOFF.timestamp.isoformat(),
+                "evaluated_at": "2030-02-01T00:00:00+00:00",
+                "removed_ids": [str(AGENT.value)] if prior_ids else [],
+                "errors": [],
+                "unresolved_ids": [],
+            },
+        )
 
-    monkeypatch.setattr(ui, "evaluate_policy", evaluate)
+    monkeypatch.setattr(ui, "observe_policy", evaluate)
 
     async def direct(function: Any, *args: object, **kwargs: object) -> Any:  # noqa: ANN401
         return function(*args, **kwargs)
@@ -1651,8 +1655,8 @@ def test_catalogue_actions_and_row_events_are_scoped_to_active_table(
             keep_calls.append((identifier, action))
             return {"status": "ok", "detail": "test"}
 
-        async def run_rule(*, fresh: bool) -> None:
-            rule_calls.append(fresh)
+        async def run_rule(*, fresh: bool, snapshot: tuple[object, ...] | None = None) -> None:
+            rule_calls.append(fresh if snapshot is not None else False)
 
         monkeypatch.setattr(ui, "change_keep", change)
         monkeypatch.setattr(browser, "_run_rule", run_rule)
@@ -1854,3 +1858,334 @@ def test_invalid_timestamp_preserves_selection_for_filter_correction(
             assert browser.selected == {ROOT: ROOT, AGENT: ROOT}
 
     asyncio.run(scenario())
+
+
+def test_rule_reader_cancellation_drains_before_return(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = ui.SessionApp(tmp_path, None, Path("/helper"), tmp_path / "receipts", rule_path)
+    monkeypatch.setattr(browser, "query_one", lambda *_args, **_kwargs: SimpleNamespace(value=""))
+    monkeypatch.setattr(browser, "_notice", lambda _message: None)
+
+    async def exercise() -> None:
+        started = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def observe(*_args: object, **_kwargs: object) -> object:
+            loop.call_soon_threadsafe(started.set)
+            release.wait(30)
+            return object()
+
+        monkeypatch.setattr(ui, "observe_policy", observe)
+        task = asyncio.create_task(browser._run_rule(fresh=True))
+        await started.wait()
+        try:
+            task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert browser.rule_reader is not None
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert browser.rule_reader is None
+        assert browser.selected == {}
+
+    asyncio.run(asyncio.wait_for(exercise(), 30))
+
+
+def test_rule_console_observes_twice_and_plans_only_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text(json.dumps({"version": 1, "before": CUTOFF.timestamp.isoformat()}))
+    browser = app(tmp_path, monkeypatch)
+    browser.rule_path = rule_path
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", lambda _home: catalogue())
+    monkeypatch.setattr(
+        policy_preview,
+        "preview_selection",
+        lambda *_args, **_kwargs: pytest.fail("observation must not plan"),
+    )
+    calls: list[Intent] = []
+    finished: list[bool] = []
+    full_updates: list[bool] = []
+    original_update = Static.update
+
+    def update(widget: Static, *args: object, **kwargs: object) -> None:
+        if widget.id == "review-text":
+            full_updates.append(bool(finished))
+        original_update(widget, *args, **kwargs)
+
+    monkeypatch.setattr(Static, "update", update)
+    original_timing = ui.TimingObserver
+
+    class Timing(original_timing):
+        def finish(self, *, interrupted: bool = False) -> None:
+            if not interrupted:
+                assert browser.reviewed is not None
+                assert browser.query_one("#confirm").display
+                assert browser.query_one("#execute").display
+                assert str(browser.query_one("#review-text", Static).render())
+                finished.append(True)
+            super().finish(interrupted=interrupted)
+
+    monkeypatch.setattr(ui, "TimingObserver", Timing)
+
+    async def preview(intent: Intent, *, mode: PreviewMode) -> dict[str, Any]:
+        assert mode is PreviewMode.CONFIRM
+        calls.append(intent)
+        return report(intent)
+
+    monkeypatch.setattr(ui, "async_preview", preview)
+
+    async def scenario() -> None:
+        async with browser.run_test(size=(150, 45)) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            assert browser.selected
+            assert calls == []
+            await browser.action_reevaluate_rule()
+            assert browser.rule_task is not None
+            await browser.rule_task
+            assert calls == []
+            selected = dict(browser.selected)
+            browser._start_preview()
+            browser._start_preview()
+            assert browser.preview_task is not None
+            await browser.preview_task
+            assert len(calls) == 1
+            assert finished == [True]
+            assert full_updates == [False]
+            assert set(calls[0].selected) == set(selected)
+            assert set(calls[0].roots) == set(selected.values())
+            assert browser.reviewed is not None
+            assert browser.query_one("#confirm").display
+            assert browser.query_one("#execute").display
+            assert "timings:" in str(browser.query_one("#review-timing", Static).render())
+            await pilot.pause()
+
+    asyncio.run(scenario())
+
+
+def test_rule_reader_discards_result_when_selection_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release = threading.Event()
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = ui.SessionApp(tmp_path, None, Path("/helper"), tmp_path / "receipts", rule_path)
+    browser.selected = {ROOT: ROOT}
+    notices: list[str] = []
+    monkeypatch.setattr(browser, "query_one", lambda *_args, **_kwargs: SimpleNamespace(value=""))
+    monkeypatch.setattr(browser, "_notice", notices.append)
+
+    async def exercise() -> None:
+        started = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def observe(*_args: object, **_kwargs: object) -> object:
+            loop.call_soon_threadsafe(started.set)
+            release.wait(30)
+            return SimpleNamespace(report={})
+
+        monkeypatch.setattr(ui, "observe_policy", observe)
+        task = asyncio.create_task(browser._run_rule(fresh=False))
+        try:
+            await started.wait()
+            browser.selected = {AGENT: ROOT}
+        finally:
+            release.set()
+        assert await task is None
+        assert browser.selected == {AGENT: ROOT}
+        assert any("stale" in notice for notice in notices)
+
+    asyncio.run(asyncio.wait_for(exercise(), 30))
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_rule_review_distinguishes_empty_from_catalogue_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, stale: bool
+) -> None:
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = app(tmp_path, monkeypatch)
+    browser.rule_path = rule_path
+    current = [catalogue()]
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", lambda _home: current[0])
+
+    async def preview(*_args: object, **_kwargs: object) -> dict[str, Any]:
+        pytest.fail("empty or invalid observation must not plan")
+
+    monkeypatch.setattr(ui, "async_preview", preview)
+
+    async def scenario() -> None:
+        async with browser.run_test(size=(150, 45)):
+            assert browser.load_task is not None
+            await browser.load_task
+            selected = dict(browser.selected)
+            assert selected
+            current[0] = SessionCatalogue((), (), source_changed=stale)
+            browser._start_preview()
+            assert browser.preview_task is not None
+            await browser.preview_task
+            notice = str(browser.query_one("#notice", Static).render())
+            assert browser.reviewed is None
+            assert not browser.query_one("#confirm").display
+            assert not browser.query_one("#execute").display
+            if stale:
+                assert browser.selected == selected
+                assert "unavailable or stale" in notice
+            else:
+                assert browser.selected == {}
+                assert "no reviewable matches" in notice
+
+    asyncio.run(scenario())
+
+
+def test_rule_review_cancel_drains_worker_and_preserves_narrowing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = app(tmp_path, monkeypatch)
+    browser.rule_path = rule_path
+    current = [catalogue()]
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", lambda _home: current[0])
+
+    async def scenario() -> None:
+        started, cancelling, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def preview(_intent: Intent, *, mode: PreviewMode) -> dict[str, Any]:
+            assert mode is PreviewMode.CONFIRM
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                cancelling.set()
+                await release.wait()
+                raise
+
+        monkeypatch.setattr(ui, "async_preview", preview)
+        async with browser.run_test(size=(150, 45)):
+            assert browser.load_task is not None
+            await browser.load_task
+            current[0] = replace(catalogue(), entries=(catalogue().entries[0],))
+            browser._start_preview()
+            await started.wait()
+            narrowed = dict(browser.selected)
+            assert set(narrowed) == {ROOT}
+            cancel = asyncio.create_task(browser.action_cancel_preview())
+            await cancelling.wait()
+            assert not cancel.done()
+            release.set()
+            await cancel
+            assert browser.selected == narrowed
+            assert browser.reviewed is None
+            assert not browser.query_one("#confirm").display
+            assert not browser.query_one("#execute").display
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_rule_console_cancel_waits_for_reader_before_returning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = app(tmp_path, monkeypatch)
+    browser.rule_path = rule_path
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", lambda _home: catalogue())
+    release = threading.Event()
+
+    async def scenario() -> None:
+        started = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def observe(*_args: object, **_kwargs: object) -> object:
+            loop.call_soon_threadsafe(started.set)
+            release.wait(30)
+            return object()
+
+        async with browser.run_test(size=(150, 45)):
+            assert browser.load_task is not None
+            await browser.load_task
+            selected = dict(browser.selected)
+            monkeypatch.setattr(ui, "observe_policy", observe)
+            browser._start_preview()
+            try:
+                await started.wait()
+                cancel = asyncio.create_task(browser.action_cancel_preview())
+                await asyncio.sleep(0)
+                assert not cancel.done()
+                assert browser.rule_reader is not None
+            finally:
+                release.set()
+            await cancel
+            assert browser.selected == selected
+            assert browser.rule_reader is None
+            assert browser.reviewed is None
+            assert not browser.query_one("#confirm").display
+            assert not browser.query_one("#execute").display
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+@pytest.mark.parametrize("key", ["escape", "q"])
+def test_rule_key_keeps_event_pump_responsive_and_escape_drains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, key: str
+) -> None:
+    rule_path = tmp_path.parent / f"{tmp_path.name}-rule.json"
+    rule_path.write_text('{"version":1,"history_kind":"all"}')
+    browser = app(tmp_path, monkeypatch)
+    browser.rule_path = rule_path
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", lambda _home: catalogue())
+    release = threading.Event()
+
+    async def scenario() -> None:
+        started = asyncio.Event()
+        cancelled = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        original = browser.action_cancel_preview
+
+        def observe(*_args: object, **_kwargs: object) -> object:
+            loop.call_soon_threadsafe(started.set)
+            release.wait(30)
+            return object()
+
+        async def cancel_preview() -> None:
+            cancelled.set()
+            await original()
+
+        async with browser.run_test(size=(150, 45)) as pilot:
+            assert browser.load_task is not None
+            await browser.load_task
+            selected = dict(browser.selected)
+            monkeypatch.setattr(ui, "observe_policy", observe)
+            monkeypatch.setattr(browser, "action_cancel_preview", cancel_preview)
+            await pilot.press("r")
+            await started.wait()
+            search = browser.query_one("#search", Input)
+            search.focus()
+            await pilot.press("x")
+            assert search.value == "x"
+            browser.query_one("#sessions", DataTable).focus()
+            cancel = asyncio.create_task(pilot.press(key))
+            await cancelled.wait()
+            assert browser.rule_task is not None
+            assert not browser.rule_task.done()
+            release.set()
+            await cancel
+            assert browser.selected == selected
+            assert browser.reviewed is None
+            assert browser.rule_reader is None
+            if key == "escape":
+                assert not browser.query_one("#execute").display
+
+    try:
+        asyncio.run(asyncio.wait_for(scenario(), 30))
+    finally:
+        release.set()

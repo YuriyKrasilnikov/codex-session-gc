@@ -62,6 +62,16 @@ the immutable declaration remains server-owned. Existing saved receipts supply
 observation after restart; an unknown reference never reconstructs execution.
 Completed pre-dispatch refusals remain available in process without implying a
 durable receipt exists.
+
+Initial rule matching and explicit rule refresh observe the catalogue without
+preparing a physical plan. Carried review refreshes the rule against the prior
+selected IDs and frozen cutoff, publishes the narrowed selection, then requests
+one fresh confirmation for a valid nonempty result. CLI and MCP policy previews
+continue to include a physical plan. Textual's total review timing includes the
+rule and catalogue refresh through publication of its terminal result.
+
+Closed-work scope and advisory ancestry queries accept initial lists of 500 or
+more IDs while preserving their existing bounds and single-read semantics.
 MCP startup selects an explicit observation-only or cleanup capability. The same
 capability governs tool registration and apply/reconciliation service entry points.
 Observation-only preparation uses the plain preview path without allocating an

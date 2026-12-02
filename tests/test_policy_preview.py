@@ -5,10 +5,10 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 from codex_session_gc.cli import main as cli
 from codex_session_gc.cli import policy_preview
@@ -44,6 +44,10 @@ def test_preview_uses_finite_matches_and_fixed_cutoff(
         {"version": 1, "agent_status": "closed", "older_than_days": 90}
     )
     now = datetime(2026, 6, 1, tzinfo=UTC)
+    observation = policy_preview.observe_policy(tmp_path, rule, evaluated_at=now)
+    assert observation.report["rule_matches"] == [str(_B.value)]
+    assert observation.report["match_roots"] == {str(_B.value): str(_A.value)}
+    assert calls == []
     report = policy_preview.preview_policy(tmp_path, rule, evaluated_at=now)
     assert report["rule_matches"] == [str(_B.value)]
     assert report["match_roots"] == {str(_B.value): str(_A.value)}
@@ -104,3 +108,21 @@ def test_cli_rule_is_exclusive_and_outside_home(
     )
     assert code
     assert "combined" in capsys.readouterr().out
+
+
+def test_observation_checks_home_identity_even_for_empty_stale_catalogue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+
+    def read(_home: Path) -> SessionCatalogue:
+        home.rename(tmp_path / "old-home")
+        home.mkdir()
+        return SessionCatalogue((), ("catalogue_unavailable",), source_changed=True)
+
+    monkeypatch.setattr(policy_preview, "read_session_catalogue", read)
+    with pytest.raises(ValueError, match="home identity changed"):
+        policy_preview.observe_policy(
+            home, SelectionRule.from_mapping({"version": 1, "history_kind": "all"})
+        )

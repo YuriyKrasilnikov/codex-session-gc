@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.widgets import Button, DataTable, Footer, Input, RichLog, Select, Static
 
 from codex_session_gc.cli.console_display import (
@@ -34,7 +35,7 @@ from codex_session_gc.cli.console_tasks import (
     parse_cutoff,
 )
 from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
-from codex_session_gc.cli.policy_preview import preview_policy as evaluate_policy
+from codex_session_gc.cli.policy_preview import RuleObservation, observe_policy
 from codex_session_gc.cli.selection_screen import SelectionScreen
 from codex_session_gc.cli.storage_screen import StorageScreen
 from codex_session_gc.cli.storage_service import StorageService
@@ -173,8 +174,10 @@ class SessionApp(App[tuple[str, int]]):
             if isinstance(helper, HelperDiscovery)
             else (helper, "No qualified helper found. Supply --helper.", False)
         )
-        self.rule_ids: frozenset[ThreadId] | None = None
-        self.rule_cutoff: UtcCutoff | None = None
+        self.rule_ids, self.rule_cutoff = (
+            cast("frozenset[ThreadId] | None", None),
+            cast("UtcCutoff | None", None),
+        )
         try:
             metadata = home.stat()
             self.startup_home: tuple[int, int] | None = (metadata.st_dev, metadata.st_ino)
@@ -192,6 +195,10 @@ class SessionApp(App[tuple[str, int]]):
         self.row_map: dict[str, tuple[CatalogueGroup, ThreadId | None]] = {}
         self.work_roots: dict[str, ThreadId] = {}
         self.preview_task: asyncio.Task[None] | None = None
+        self.rule_reader, self.rule_task = (
+            cast("asyncio.Task[Any] | None", None),
+            cast("asyncio.Task[None] | None", None),
+        )
         self.load_task: asyncio.Task[None] | None = None
         self.catalogue_teardown = False
         self.dispatch_task: asyncio.Task[None] | None = None
@@ -301,6 +308,7 @@ class SessionApp(App[tuple[str, int]]):
             yield RichLog(id="root-results", markup=False, highlight=False, wrap=True)
             with Vertical(id="review"):
                 yield Static("", id="review-text", markup=False)
+                yield Static("", id="review-timing", markup=False)
         yield Static(
             "No histories selected. Stored bytes are not guaranteed reclaimed space.",
             id="notice",
@@ -610,7 +618,12 @@ class SessionApp(App[tuple[str, int]]):
         )
 
     def _catalogue_active(self) -> bool:
-        return self.query_one("#sessions", DataTable).screen is self.screen
+        if self.catalogue_teardown:
+            return False
+        try:
+            return self.query_one("#sessions", DataTable).screen is self.screen
+        except NoMatches:
+            return False
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         """Expand contextual work without selecting its root."""
@@ -1017,6 +1030,7 @@ class SessionApp(App[tuple[str, int]]):
         self.review_open = enabled
         self.set_class(enabled, "reviewing")
         self.query_one("#review").display = enabled
+        self.query_one("#review-timing", Static).update("")
         self.query_one("#confirm", Input).value = ""
         self.query_one("#confirm").display = False
         self.query_one("#execute").display = False
@@ -1037,58 +1051,125 @@ class SessionApp(App[tuple[str, int]]):
             or not self._catalogue_active()
         ):
             return
-        await self._run_rule(fresh=True)
+        if self.rule_reader is not None or (
+            self.rule_task is not None and not self.rule_task.done()
+        ):
+            return
+        snapshot = self._rule_inputs()
+        self.rule_task = asyncio.create_task(self._reevaluate_rule(snapshot))
 
-    async def _run_rule(self, *, fresh: bool) -> dict[str, Any] | None:
-        if self.rule_path is None:
+    async def _reevaluate_rule(self, snapshot: tuple[Any, ...]) -> None:
+        await self._run_rule(fresh=True, snapshot=snapshot)
+
+    def _rule_inputs(self) -> tuple[Any, ...]:
+        return (
+            dict(self.selected),
+            self.rule_ids,
+            self.rule_cutoff,
+            self.cutoff,
+            self.rule_path,
+            self.query_one("#before", Input).value,
+        )
+
+    async def _run_rule(
+        self, *, fresh: bool, snapshot: tuple[Any, ...] | None = None
+    ) -> dict[str, Any] | None:
+        if self.rule_path is None or self.rule_reader is not None:
             return None
-        try:
-            metadata = self.home.stat()
-            if (metadata.st_dev, metadata.st_ino) != self.startup_home:
-                raise ValueError("Home changed since the console started.")
-            rule = await asyncio.to_thread(_read_rule_file, self.rule_path, self.home)
-            prior = None if fresh else frozenset(self.selected) & (self.rule_ids or frozenset())
-            report = await asyncio.to_thread(
-                evaluate_policy,
+        inputs = snapshot or self._rule_inputs()
+        selected, rule_ids, rule_cutoff, _cutoff, path, _before = inputs
+        prior = None if fresh else frozenset(selected) & (rule_ids or frozenset())
+
+        def read() -> RuleObservation:
+            rule = _read_rule_file(path, self.home)
+            return observe_policy(
                 self.home,
                 rule,
                 prior_ids=prior,
-                prior_cutoff=None
-                if fresh or self.rule_cutoff is None
-                else self.rule_cutoff.timestamp,
+                prior_cutoff=None if fresh or rule_cutoff is None else rule_cutoff.timestamp,
             )
-            if tuple(report["home_identity"]) != self.startup_home:
-                raise ValueError("Home changed since the console started.")
-            if report.get("unresolved_ids") or report.get("errors"):
-                raise ValueError("Rule matches have unresolved ownership or preview errors.")
-            roots = report["match_roots"]
-            matches = {
-                ThreadId.parse(value): ThreadId.parse(roots[value])
-                for value in report["rule_matches"]
-            }
-            self.selected = matches
-            self.rule_ids = frozenset(matches)
-            self.rule_cutoff = parse_cutoff(report["cutoff"]) if report["cutoff"] else None
-            self.cutoff = self.rule_cutoff
-            self.query_one("#before", Input).value = report["cutoff"] or ""
-            self.rule_observation = (
-                f"Rule {self.rule_path}: {rule}; evaluated {report['evaluated_at']}; "
-                f"cutoff {report['cutoff'] or 'none'}; removed {report['removed_ids']}"
-            )
-            self._render_rows()
-            self._notice(self.rule_observation)
+
+        reader = asyncio.create_task(asyncio.to_thread(read))
+        self.rule_reader = reader
+        try:
+            observation = await self._await_rule_reader(reader)
+            return self._publish_rule(observation, inputs)
         except Exception as error:  # noqa: BLE001
             self._notice(f"Rule evaluation unavailable: {error}")
             return None
-        else:
-            return report
+        finally:
+            self.rule_reader = None
 
-    async def _rule_review(self) -> None:
-        self._review_mode(enabled=True)
-        report = await self._run_rule(fresh=False)
+    async def _await_rule_reader(self, reader: asyncio.Task[RuleObservation]) -> RuleObservation:
+        cancelled = False
+        while True:
+            try:
+                observation = await asyncio.shield(reader)
+                break
+            except asyncio.CancelledError:
+                cancelled = True
+                if reader.done():
+                    with suppress(Exception, asyncio.CancelledError):
+                        reader.result()
+                    raise
+            except Exception:
+                if cancelled:
+                    raise asyncio.CancelledError from None
+                raise
+        if cancelled:
+            raise asyncio.CancelledError
+        return observation
+
+    def _publish_rule(
+        self, observation: RuleObservation, inputs: tuple[Any, ...]
+    ) -> dict[str, Any]:
+        selected, rule_ids, rule_cutoff, cutoff, path, before = inputs
+        report = observation.report
+        if (
+            self.catalogue_teardown
+            or self.selected != selected
+            or self.rule_ids != rule_ids
+            or self.rule_cutoff != rule_cutoff
+            or self.cutoff != cutoff
+            or self.rule_path != path
+            or self.query_one("#before", Input).value != before
+        ):
+            raise ValueError("Rule evaluation is stale because the selection or inputs changed.")
+        metadata = self.home.stat()
+        if (
+            metadata.st_dev,
+            metadata.st_ino,
+        ) != self.startup_home or observation.identity != self.startup_home:
+            raise ValueError("Home changed since the console started.")
+        if report["errors"]:
+            raise ValueError("; ".join(report["errors"]))
+        roots = report["match_roots"]
+        matches = {
+            ThreadId.parse(value): ThreadId.parse(roots[value]) for value in report["rule_matches"]
+        }
+        self.selected = matches
+        self.rule_ids = frozenset(matches)
+        self.rule_cutoff = parse_cutoff(report["cutoff"]) if report["cutoff"] else None
+        self.cutoff = self.rule_cutoff
+        self.query_one("#before", Input).value = report["cutoff"] or ""
+        self.rule_observation = (
+            f"Rule {path}: {observation.rule}; evaluated {report['evaluated_at']}; "
+            f"cutoff {report['cutoff'] or 'none'}; removed {report['removed_ids']}"
+        )
+        self._render_rows()
+        self._notice(self.rule_observation)
+        return report
+
+    async def _rule_review(self, snapshot: tuple[Any, ...] | None = None) -> None:
+        report = await self._run_rule(fresh=False, snapshot=snapshot)
         if report is None or not self.selected:
             self._review_mode(enabled=False)
-            self._notice("Rule refresh produced no reviewable matches; no confirmation created.")
+            if report is not None:
+                self._notice(
+                    "Rule refresh produced no reviewable matches; no confirmation created."
+                )
+            if self.timing is not None:
+                self.timing.finish(interrupted=report is None)
             return
         intent = Intent(
             self.home,
@@ -1096,9 +1177,6 @@ class SessionApp(App[tuple[str, int]]):
             tuple(sorted(set(self.selected.values()))),
             tuple(sorted(self.selected)),
         )
-        self.reviewed = None
-        self.timing = TimingObserver("preview")
-        self._review_mode(enabled=True)
         await self._preview(intent)
 
     def _start_preview(self) -> None:
@@ -1116,7 +1194,22 @@ class SessionApp(App[tuple[str, int]]):
             self._notice("Home changed since the console started. Reopen the console.")
             return
         if self.rule_path is not None:
-            self.preview_task = asyncio.create_task(self._rule_review())
+            if self.rule_reader is not None or (
+                self.rule_task is not None and not self.rule_task.done()
+            ):
+                return
+            self.reviewed = None
+            self.timing = TimingObserver("preview")
+            self._review_mode(enabled=True)
+            snapshot = (
+                dict(self.selected),
+                self.rule_ids,
+                self.rule_cutoff,
+                self.cutoff,
+                self.rule_path,
+                self.query_one("#before", Input).value,
+            )
+            self.preview_task = asyncio.create_task(self._rule_review(snapshot))
             return
         intent = Intent(
             self.home,
@@ -1134,13 +1227,13 @@ class SessionApp(App[tuple[str, int]]):
         )
         self.preview_task = asyncio.create_task(self._preview(intent))
 
-    async def _preview(self, intent: Intent) -> None:  # noqa: C901, PLR0912
+    async def _preview(self, intent: Intent) -> None:  # noqa: C901
         report: dict[str, Any] | None = None
+        lines: list[str] = []
         try:
             assert self.timing is not None  # noqa: S101
             with observe(self.timing):
                 report = await async_preview(intent, mode=PreviewMode.CONFIRM)
-            self.timing.finish()
             labels = (
                 {
                     str(entry.id.value): clean(f"{entry.title[:300]} | {entry.cwd[:300]}")
@@ -1172,9 +1265,7 @@ class SessionApp(App[tuple[str, int]]):
                     lines.append("Observation truncated; omitted children are unknown.")
                 self.query_one("#child-ids").display = True
                 self.query_one("#choose-children").display = True
-            lines.extend(timing_terminal(self.timing.snapshot()).splitlines())
             self.query_one("#progress").display = False
-            self.query_one("#review-text", Static).update("\n".join(clean(line) for line in lines))
             reviewed = confirmed_intent(intent, report)
             if reviewed.confirmation().home_identity != self.startup_home:
                 raise ValueError("Home identity changed during preview.")
@@ -1185,6 +1276,7 @@ class SessionApp(App[tuple[str, int]]):
                 raise ValueError("Child attachments changed or are unavailable; restart preview.")
             if self.guided_first and set(reviewed.selected) != set(intent.selected):
                 raise ValueError("Child preview did not include every chosen child.")
+            self.query_one("#review-text", Static).update("\n".join(clean(line) for line in lines))
             self.reviewed = reviewed
             self.query_one("#confirm").display = True
             self.query_one("#execute").display = True
@@ -1192,19 +1284,20 @@ class SessionApp(App[tuple[str, int]]):
                 "CONDITIONAL preview; not permission or proof of closed work. "
                 "Exact deletion IDs are frozen. Type DELETE to dispatch once."
             )
+            self.timing.finish()
+            self.query_one("#review-timing", Static).update(timing_terminal(self.timing.snapshot()))
         except asyncio.CancelledError:
-            if self.timing is not None:
-                self.timing.finish(interrupted=True)
             raise
         except Exception as error:  # noqa: BLE001
+            self.query_one("#progress").display = False
+            lines.append(f"Preview unavailable: {error}")
+            self.query_one("#review-text", Static).update("\n".join(clean(line) for line in lines))
+            self.reviewed = None
+            self.query_one("#confirm").display = False
+            self.query_one("#execute").display = False
+            self._notice(f"Preview cannot execute: {error}")
             if self.timing is not None:
                 self.timing.finish(interrupted=True)
-            self.query_one("#progress").display = False
-            if report is None:
-                self.query_one("#review-text", Static).update(
-                    clean(f"Preview unavailable: {error}")
-                )
-            self._notice(f"Preview cannot execute: {error}")
 
     async def action_cancel_preview(self) -> None:
         """Reap an owned preview before returning to browsing."""
@@ -1215,6 +1308,18 @@ class SessionApp(App[tuple[str, int]]):
             self.preview_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self.preview_task
+        if self.rule_task is not None and not self.rule_task.done():
+            self.rule_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.rule_task
+        if (
+            self.rule_reader is not None
+            and self.load_task is not None
+            and not self.load_task.done()
+        ):
+            self.load_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.load_task
         previous_result = self.first_result
         self.first_result = ""
         self.reviewed = None
@@ -1227,7 +1332,6 @@ class SessionApp(App[tuple[str, int]]):
         self.guided_child_roots = {}
         self.guided_child_sources = {}
         self.guided_ready = False
-        self.timing = None
         self.query_one("#progress").display = False
         self._review_mode(enabled=False)
         if previous_result:
@@ -1246,6 +1350,9 @@ class SessionApp(App[tuple[str, int]]):
             self._notice("Child result and receipt retained above; catalogue refreshed.")
         else:
             self._notice("Preview closed before dispatch; no cleanup was requested.")
+        if self.timing is not None:
+            self.timing.finish(interrupted=True)
+        self.timing = None
 
     async def _dispatch(self, intent: Intent) -> None:
         self.dispatching = True
@@ -1327,6 +1434,10 @@ class SessionApp(App[tuple[str, int]]):
             self.preview_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self.preview_task
+        if self.rule_task is not None and not self.rule_task.done():
+            self.rule_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self.rule_task
         if self.load_task is not None and not self.load_task.done():
             await asyncio.shield(self.load_task)
         if self.dispatch_task is not None and not self.dispatch_task.done():
