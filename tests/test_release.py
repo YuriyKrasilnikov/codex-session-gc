@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 from hatchling.builders.wheel import WheelBuilder
 
-from codex_session_gc import __version__
+from codex_session_gc._version import __version__
 
 _PROJECT = Path(__file__).resolve().parents[1]
 _DOCUMENTS = (
@@ -77,7 +77,7 @@ def _inputs(root: Path) -> tuple[Path, Path, Path, dict[str, str]]:
         (artifacts / name).write_bytes(
             (_PROJECT / "src/codex_session_gc/artifacts" / name).read_bytes()
         )
-    (package / "__init__.py").write_text('__version__ = "1.2.3"\n')
+    (package / "_version.py").write_text('__version__ = "1.2.3"\n')
     (package / "api.py").write_text("SELECTED = 'original'\n")
     (package / "resources").mkdir()
     (package / "resources/settings.json").write_text('{"fixture":true}\n')
@@ -94,7 +94,7 @@ def _inputs(root: Path) -> tuple[Path, Path, Path, dict[str, str]]:
         '[project]\nname="codex-session-gc"\ndynamic=["version"]\n'
         'requires-python=">=3.14"\ndependencies=["fixture-dependency==1.0", "pysqlite3==0.6.2"]\n'
         'license="Apache-2.0"\n' + "license-files=" + json.dumps(list(_LICENSE_FILES)) + "\n"
-        '[tool.hatch.version]\npath="src/codex_session_gc/__init__.py"\n'
+        '[tool.hatch.version]\npath="src/codex_session_gc/_version.py"\n'
         '[build-system]\nrequires=["hatchling==1.32.4"]\nbuild-backend="hatchling.build"\n'
         '[tool.hatch.build.targets.wheel]\npackages=["src/codex_session_gc"]\n'
         "[tool.hatch.build.targets.sdist]\nonly-include=" + json.dumps(included) + "\n"
@@ -278,7 +278,7 @@ def test_invalid_inputs_leave_existing_data_untouched(tmp_path: Path, problem: s
 def test_dynamic_version_comes_from_selected_source(tmp_path: Path) -> None:
     """The selected source version, not the imported package, binds the wheel."""
     tool, wheel, helper, env = _inputs(tmp_path)
-    (tmp_path / "src/codex_session_gc/__init__.py").write_text('__version__ = "1.2.4"\n')
+    (tmp_path / "src/codex_session_gc/_version.py").write_text('__version__ = "1.2.4"\n')
     output = tmp_path / "release"
     result = _run(tool, wheel, helper, output, env)
     assert result.returncode == 2
@@ -286,7 +286,7 @@ def test_dynamic_version_comes_from_selected_source(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "provider", ['path="other.py"', 'path="src/codex_session_gc/__init__.py"\nsource="custom"']
+    "provider", ['path="other.py"', 'path="src/codex_session_gc/_version.py"\nsource="custom"']
 )
 def test_source_mapping_refuses_unqualified_version_providers(
     tmp_path: Path, provider: str
@@ -295,7 +295,7 @@ def test_source_mapping_refuses_unqualified_version_providers(
     tool, wheel, helper, env = _inputs(tmp_path)
     project = tmp_path / "pyproject.toml"
     project.write_text(
-        project.read_text().replace('path="src/codex_session_gc/__init__.py"', provider)
+        project.read_text().replace('path="src/codex_session_gc/_version.py"', provider)
     )
     result = _run(tool, wheel, helper, tmp_path / "release", env)
     assert result.returncode == 2
@@ -310,7 +310,7 @@ def test_source_version_ignores_distribution_metadata(tmp_path: Path, *, stale: 
         metadata.mkdir()
         (metadata / "METADATA").write_text("Name: codex-session-gc\nVersion: 0.7.1\n")
     script = (
-        "import importlib.metadata as m; import codex_session_gc as p; "
+        "import importlib.metadata as m; import codex_session_gc._version as p; "
         "print(p.__version__); "
         "print(next((d.version for d in m.distributions() "
         "if d.metadata.get('Name') == 'codex-session-gc'), 'absent'))"

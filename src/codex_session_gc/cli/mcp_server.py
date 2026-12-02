@@ -23,7 +23,8 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context  # noqa: TC002
 from mcp.types import ToolAnnotations
 
-from codex_session_gc import __version__, diagnostics
+from codex_session_gc import diagnostics
+from codex_session_gc._version import __version__
 from codex_session_gc.cli.console_tasks import Intent, async_preview, cutoff_text, parse_cutoff
 from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
 from codex_session_gc.cli.mcp_capability import McpCapability

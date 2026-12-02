@@ -501,7 +501,7 @@ def test_dynamic_version_source_follows_project_configuration(tmp_path: Path) ->
     config = root / "pyproject.toml"
     config.write_text(
         config.read_text().replace(
-            'path="src/codex_session_gc/__init__.py"',
+            'path="src/codex_session_gc/_version.py"',
             'path="src/codex_session_gc/version.py"\nsource="regex"\n'
             'pattern="VERSION = [\\"\'](?P<version>[^\\"\']+)"',
         )
@@ -527,7 +527,7 @@ def test_unqualified_dynamic_version_is_refused_before_resolution(
     root.mkdir()
     _inputs(root)
     config = root / "pyproject.toml"
-    original = 'path="src/codex_session_gc/__init__.py"'
+    original = 'path="src/codex_session_gc/_version.py"'
     outside = tmp_path / "outside.py"
     outside.write_text('__version__ = "1.2.3"\n')
     if kind == "external":
@@ -568,14 +568,14 @@ def test_stale_sdist_metadata_cannot_override_the_version_source(tmp_path: Path)
     source_map.verify_sdist(sdist, root)
     normal_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
     source_map.verify_wheel(normal_wheel, selected)
-    (selected / "src/codex_session_gc/__init__.py").write_text('__version__ = "1.2.4"\n')
+    (selected / "src/codex_session_gc/_version.py").write_text('__version__ = "1.2.4"\n')
     stale_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
     with pytest.raises(source_map.ArtifactError, match="version source differs"):
         source_map.verify_wheel(stale_wheel, selected)
 
     pkg_info = selected / "PKG-INFO"
     pkg_info.write_text(pkg_info.read_text().replace("Version: 1.2.3", "Version: 0.8.0"))
-    (selected / "src/codex_session_gc/__init__.py").write_text('__version__ = "0.8"\n')
+    (selected / "src/codex_session_gc/_version.py").write_text('__version__ = "0.8"\n')
     equivalent_wheel = Path(next(WheelBuilder(str(selected)).build(directory=str(tmp_path))))
     with pytest.raises(source_map.ArtifactError, match="version source differs"):
         source_map.verify_wheel(equivalent_wheel, selected)
@@ -610,7 +610,7 @@ def test_excluded_version_source_is_not_opened(
     config = root / "pyproject.toml"
     config.write_text(
         config.read_text().replace(
-            'path="src/codex_session_gc/__init__.py"', 'path="unselected.py"'
+            'path="src/codex_session_gc/_version.py"', 'path="unselected.py"'
         )
     )
     original_open = Path.open

@@ -24,7 +24,8 @@ import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from codex_session_gc import __version__, diagnostics
+from codex_session_gc import diagnostics
+from codex_session_gc._version import __version__
 from codex_session_gc.cli import console_tasks, mcp_server
 from codex_session_gc.cli.console_tasks import (
     Intent,

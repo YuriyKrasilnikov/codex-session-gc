@@ -14,8 +14,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from codex_session_gc import __version__, diagnostics
+from codex_session_gc import diagnostics
 from codex_session_gc import sqlite_engine as sqlite3
+from codex_session_gc._version import __version__
 from codex_session_gc.artifacts import ArtifactIdentity, SourceIdentity
 from codex_session_gc.cli import closed_work_execution, timing_display
 from codex_session_gc.cli.console_display import attachment_plan_lines, clean, preview_lines

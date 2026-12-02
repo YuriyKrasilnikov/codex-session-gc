@@ -30,7 +30,7 @@ Documentation = "https://github.com/YuriyKrasilnikov/codex-session-gc#readme"
 codex-session-gc = "codex_session_gc.cli.main:main"
 
 [tool.hatch.version]
-path = "src/codex_session_gc/__init__.py"
+path = "src/codex_session_gc/_version.py"
 
 [build-system]
 requires = ["hatchling==1.32.4"]
