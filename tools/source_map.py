@@ -63,6 +63,7 @@ class SourceMap:
     """Complete file identities for one standard distribution, excluding its RECORD."""
 
     project_id: str
+    version: str
     target: Target
     files: tuple[MappedFile, ...]
     record_path: str | None
@@ -100,6 +101,16 @@ def _safe_name(name: str) -> bool:
 
 
 def _builder(root: Path, target: Target) -> WheelBuilder | SdistBuilder:
+    _require(
+        "Supplemental Hatch configuration is not qualified.",
+        condition=not os.path.lexists(root / "hatch.toml"),
+    )
+    pkg_info = root / "PKG-INFO"
+    if os.path.lexists(pkg_info):
+        _require(
+            "PKG-INFO must be a regular local file.",
+            condition=pkg_info.resolve() == pkg_info and pkg_info.is_file(),
+        )
     configuration = tomllib.loads((root / "pyproject.toml").read_text())
     system = configuration["build-system"]
     _require(
@@ -112,9 +123,22 @@ def _builder(root: Path, target: Target) -> WheelBuilder | SdistBuilder:
     hatch = configuration.get("tool", {}).get("hatch", {})
     build = hatch.get("build", {})
     selected = build.get("targets", {}).get(target.value, {})
+    version_config = hatch.get("version", {})
+    dynamic = configuration["project"].get("dynamic")
     _require(
-        "Source mapping requires static metadata and unhooked standard builds.",
-        condition=not configuration["project"].get("dynamic")
+        "Source mapping requires qualified metadata and unhooked standard builds.",
+        condition=(
+            not dynamic
+            or (
+                dynamic == ["version"]
+                and isinstance(version_config, dict)
+                and set(version_config) <= {"path", "pattern", "source"}
+                and version_config.get("source", "regex") == "regex"
+                and isinstance(version_config.get("path"), str)
+                and _safe_name(version_config["path"])
+                and isinstance(version_config.get("pattern", ""), str)
+            )
+        )
         and not build.get("hooks")
         and not selected.get("hooks")
         and not hatch.get("metadata", {}).get("hooks"),
@@ -132,6 +156,13 @@ def _builder(root: Path, target: Target) -> WheelBuilder | SdistBuilder:
             )
         ),
     )
+    if dynamic:
+        relative = version_config["path"]
+        path = root / relative
+        _require(
+            "The version source must be a regular local file.",
+            condition=path.resolve() == path and path.is_file(),
+        )
     if target is Target.WHEEL:
         return WheelBuilder(str(root))
     _require("Unsupported source distribution target.", condition=target is Target.SDIST)
@@ -178,7 +209,7 @@ def _generated(name: str, data: bytes) -> MappedFile:
 
 
 def source_map(root: Path, target: Target) -> SourceMap:
-    """Use Hatch's file enumeration and current static metadata without building an artifact."""
+    """Use Hatch's file enumeration and current qualified metadata without building an artifact."""
     root = root.resolve()
     builder = _builder(root, target)
     build_data = builder.get_default_build_data()
@@ -188,6 +219,19 @@ def source_map(root: Path, target: Target) -> SourceMap:
             _source(root, Path(item.path), item.relative_path, item.distribution_path)
             for item in builder.recurse_included_files()
         ]
+    configuration = tomllib.loads((root / "pyproject.toml").read_text())
+    if configuration["project"].get("dynamic"):
+        version_path = configuration["tool"]["hatch"]["version"]["path"]
+        _require(
+            "The version source must belong to the selected distribution.",
+            condition=any(item.source == root / version_path for item in files),
+        )
+    resolved_version = builder.metadata.version
+    if configuration["project"].get("dynamic"):
+        _require(
+            "The version source differs from the resolved project metadata.",
+            condition=builder.metadata.hatch.version.cached == builder.metadata.original_version,
+        )
     metadata = builder.config.core_metadata_constructor(builder.metadata).encode()
     project_id = builder.artifact_project_id
     record = None
@@ -220,7 +264,11 @@ def source_map(root: Path, target: Target) -> SourceMap:
         condition=len(names) == len(set(names)) and record not in names,
     )
     return SourceMap(
-        project_id, target, tuple(sorted(files, key=lambda item: item.distribution_path)), record
+        project_id,
+        resolved_version,
+        target,
+        tuple(sorted(files, key=lambda item: item.distribution_path)),
+        record,
     )
 
 

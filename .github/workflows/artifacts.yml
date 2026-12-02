@@ -253,7 +253,7 @@ jobs:
       - name: Build real source distribution, wheel and matched bundle
         run: |
           set -eu
-          gc_ci_version="$("$UV_PROJECT_ENVIRONMENT/bin/python" -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"])')"
+          gc_ci_version="$("$UV_PROJECT_ENVIRONMENT/bin/python" -m hatchling metadata version)"
           echo "GC_CI_VERSION=$gc_ci_version" >> "$GITHUB_ENV"
           uv build --sdist --no-config --no-python-downloads --no-build-isolation --python "$UV_PROJECT_ENVIRONMENT/bin/python" --out-dir "$GC_CI_ROOT/release"
           uv build --wheel "$GC_CI_ROOT/release/codex_session_gc-$gc_ci_version.tar.gz" --no-config --no-python-downloads --no-build-isolation --python "$UV_PROJECT_ENVIRONMENT/bin/python" --out-dir "$GC_CI_ROOT/release"

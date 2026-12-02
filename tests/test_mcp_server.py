@@ -13,7 +13,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -24,7 +24,7 @@ import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-from codex_session_gc import diagnostics
+from codex_session_gc import __version__, diagnostics
 from codex_session_gc.cli import console_tasks, mcp_server
 from codex_session_gc.cli.console_tasks import (
     Intent,
@@ -34,7 +34,7 @@ from codex_session_gc.cli.console_tasks import (
     preview,
 )
 from codex_session_gc.cli.mcp_capability import McpCapability
-from codex_session_gc.cli.mcp_server import CatalogueService
+from codex_session_gc.cli.mcp_server import CatalogueService, SupportScope
 from codex_session_gc.domain import GuardianAssociation, LastActivity, ThreadId, UtcCutoff
 from codex_session_gc.execution import closed_work_operation, confirmed_operation
 from codex_session_gc.execution.closed_work_apply import apply_closed_work
@@ -46,6 +46,7 @@ from codex_session_gc.execution.confirmed_declaration import (
     create_declaration,
 )
 from codex_session_gc.execution.physical_manifest import decode_targets
+from codex_session_gc.installation.model import InstallLayout
 from codex_session_gc.inventory.query import CatalogueIndex, CatalogueQuery, CatalogueResult
 from codex_session_gc.planning.closed_work import select_closed_work
 from codex_session_gc.recovery import AttemptId, TerminalKind, inspect
@@ -72,6 +73,8 @@ from tests.test_closed_work_apply import _setup
 from tests.test_closed_work_reconcile import _delete_selected
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from mcp.types import CallToolResult
 
 
@@ -169,6 +172,12 @@ def test_cache_exact_pages_refresh_and_bounded_details(tmp_path: Path) -> None:
     asyncio.run(asyncio.wait_for(check(), timeout=45))
 
 
+async def _assert_version(session: ClientSession) -> None:
+    initialized = await session.initialize()
+    assert initialized.server_info.version == __version__
+    assert _data(await session.call_tool("compatibility_status", {}))["gc_version"] == __version__
+
+
 def test_real_sdk_stdio_current_handshake_tools_and_preview(tmp_path: Path) -> None:
     home = tmp_path / "home"
     make_home(home)
@@ -188,6 +197,11 @@ def test_real_sdk_stdio_current_handshake_tools_and_preview(tmp_path: Path) -> N
         )
         async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
             initialized = await session.initialize()
+            assert initialized.server_info.version == __version__
+            assert (
+                _data(await session.call_tool("compatibility_status", {}))["gc_version"]
+                == __version__
+            )
             assert initialized.protocol_version == mcp.client.session.LATEST_HANDSHAKE_VERSION
             assert session.protocol_version == initialized.protocol_version
             await _assert_storage_pages(session)
@@ -311,7 +325,7 @@ def test_read_only_sdk_exposes_observation_without_cleanup_operation_or_receipt(
             env=dict(os.environ),
         )
         async with stdio_client(parameters) as (read, write), ClientSession(read, write) as session:
-            await session.initialize()
+            await _assert_version(session)
             await _assert_storage_pages(session)
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
@@ -1737,3 +1751,25 @@ def test_parallel_registration_is_responsive_and_binds_exact_responses(tmp_path:
                 service.operations.register(declaration)
 
     asyncio.run(asyncio.wait_for(check(), timeout=45))
+
+
+@pytest.mark.parametrize("mode", ["read_only", "cleanup"])
+def test_imported_support_reports_captured_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    """Both capabilities include the captured version for imported support."""
+
+    @dataclass
+    class Report:
+        marker: str = "imported"
+
+    monkeypatch.setattr(diagnostics, "inspect_selected_compatibility", lambda *_args: Report())
+
+    async def inline(func: Callable[..., object], *args: object) -> object:
+        return func(*args)
+
+    monkeypatch.setattr(asyncio, "to_thread", inline)
+    scope = SupportScope(InstallLayout(tmp_path), uuid4())
+    service = CatalogueService(tmp_path, capability=McpCapability(mode), support_scope=scope)
+    result = asyncio.run(service.compatibility_status("a" * 64, "b" * 64))
+    assert result == {"marker": "imported", "gc_version": __version__}

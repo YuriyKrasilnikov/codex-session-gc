@@ -1,6 +1,6 @@
 [project]
 name = "codex-session-gc"
-version = "0.8.0"
+dynamic = ["version"]
 description = "Garbage collection tools for Codex session data"
 readme = "README.md"
 license = "Apache-2.0"
@@ -28,6 +28,9 @@ Documentation = "https://github.com/YuriyKrasilnikov/codex-session-gc#readme"
 
 [project.scripts]
 codex-session-gc = "codex_session_gc.cli.main:main"
+
+[tool.hatch.version]
+path = "src/codex_session_gc/__init__.py"
 
 [build-system]
 requires = ["hatchling==1.32.4"]

@@ -23,7 +23,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context  # noqa: TC002
 from mcp.types import ToolAnnotations
 
-from codex_session_gc import diagnostics
+from codex_session_gc import __version__, diagnostics
 from codex_session_gc.cli.console_tasks import Intent, async_preview, cutoff_text, parse_cutoff
 from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
 from codex_session_gc.cli.mcp_capability import McpCapability
@@ -239,6 +239,7 @@ class CatalogueService(CatalogueObservation):
     ) -> None:
         """Bind all tools to the startup home, never client-supplied paths."""
         super().__init__(home)
+        self.gc_version = __version__
         self.capability = McpCapability(capability)
         self.support_scope = support_scope
         self.helper_reason = helper.reason if isinstance(helper, HelperDiscovery) else None
@@ -330,6 +331,7 @@ class CatalogueService(CatalogueObservation):
                 selection,
             )
         result = asdict(report)
+        result["gc_version"] = self.gc_version
         if self.helper_reason is not None and self.operations.helper is None:
             result["helper"]["detail"] = self.helper_reason
         return result
@@ -674,6 +676,7 @@ def create_server(
 
     server = MCPServer(
         "codex-session-gc",
+        version=service.gc_version,
         lifespan=lifespan,
         instructions=(
             "Read-only mode exposes catalogue, details, conditional preview and saved status. "

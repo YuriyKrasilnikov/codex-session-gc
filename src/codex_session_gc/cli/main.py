@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-from codex_session_gc import diagnostics
+from codex_session_gc import __version__, diagnostics
 from codex_session_gc import sqlite_engine as sqlite3
 from codex_session_gc.artifacts import ArtifactIdentity, SourceIdentity
 from codex_session_gc.cli import closed_work_execution, timing_display
@@ -168,6 +168,7 @@ def _storage_diagnostic_arguments(parser: argparse.ArgumentParser) -> None:
 def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     """Expose one supported cleanup route and its browsing adapters."""
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("install", help="Verify, stage and optionally activate a release")
     commands.add_parser("update", help="Verify, stage and optionally activate a release")
