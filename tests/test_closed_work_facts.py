@@ -4,7 +4,7 @@
 import json
 import sqlite3
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +20,7 @@ from codex_session_gc.domain import (
 from codex_session_gc.execution.closed_work_facts import read_closed_work_facts
 from codex_session_gc.execution.closed_work_request import PreparationRefused
 from codex_session_gc.execution.resource_policy import collection_limits
+from codex_session_gc.planning.attachment_cleanup import AdvisoryAncestry
 from codex_session_gc.planning.closed_work import select_closed_work
 from tests.current_storage_fixture import (
     _CHILD,
@@ -30,9 +31,7 @@ from tests.current_storage_fixture import (
     _native_home,
     _source,
 )
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from tests.mcp_native_fixture import ROOT, make_home
 
 _CUTOFF = UtcCutoff(datetime(2030, 1, 1, tzinfo=UTC))
 _ROOTS = frozenset({ThreadId.parse(_MAIN)})
@@ -352,3 +351,142 @@ def test_malformed_keep_store_refuses_observation(tmp_path: Path) -> None:
     (directory / "keep.sqlite3").write_bytes(b"invalid")
     with pytest.raises(PreparationRefused, match="Keep storage"):
         read_closed_work_facts(tmp_path, _CUTOFF, _ROOTS, None, collection_limits())
+
+
+def _qualified_edge_key(home: Path) -> None:
+    with sqlite3.connect(home / "state_5.sqlite") as connection:
+        connection.execute("DROP TABLE thread_spawn_edges")
+        connection.execute(
+            "CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, "
+            "child_thread_id TEXT PRIMARY KEY, status TEXT)"
+        )
+
+
+def _insert_thread(
+    connection: sqlite3.Connection, number: int, attachment: int | None = None
+) -> None:
+    home = Path(connection.execute("PRAGMA database_list").fetchone()[2]).parent
+    path = home / "sessions" / f"rollout-2026-06-01T00-00-00-{_id(number).value}.jsonl"
+    connection.execute(
+        "INSERT INTO threads (id, rollout_path, source, updated_at_ms, archived, "
+        "attached_thread_parent_id) VALUES (?, ?, 'cli', 0, 0, ?)",
+        (
+            str(_id(number).value),
+            str(path),
+            None if attachment is None else str(_id(attachment).value),
+        ),
+    )
+
+
+@pytest.mark.parametrize("size", [499, 500, 501, 613])
+def test_many_roots_actual_reader_deduplicates_cycles_and_excludes_other_branch(
+    tmp_path: Path, size: int
+) -> None:
+    _fixture(tmp_path)
+    home = tmp_path / "home"
+    _qualified_edge_key(home)
+    roots = frozenset(_id(n) for n in range(10, 10 + size))
+    with sqlite3.connect(home / "state_5.sqlite") as connection:
+        for number in [*range(10, 10 + size), 9000, 9001, 9002, 9003]:
+            _insert_thread(connection, number)
+        connection.executemany(
+            "INSERT INTO thread_spawn_edges VALUES (?, ?, 'closed')",
+            [
+                (str(_id(p).value), str(_id(c).value))
+                for p, c in [(10, 9000), (9000, 9001), (9001, 10), (9002, 9003), (10, 11)]
+            ],
+        )
+    facts = read_closed_work_facts(home, _CUTOFF, roots, frozenset(), collection_limits())
+    assert {record.id for record in facts.snapshot.threads} == roots | {_id(9000), _id(9001)}
+    edges = {(edge.parent_thread_id, edge.child_thread_id) for edge in facts.snapshot.spawn_edges}
+    assert edges == {
+        (_id(10), _id(9000)),
+        (_id(9000), _id(9001)),
+        (_id(9001), _id(10)),
+        (_id(10), _id(11)),
+    }
+    selection = select_closed_work(facts.snapshot, _CUTOFF, roots, selected_threads=frozenset())
+    assert "cyclic_spawn_topology" in selection.errors
+
+
+@pytest.mark.parametrize(("blockers", "truncated"), [(499, False), (999, False), (1000, True)])
+def test_attachment_ancestry_many_seeds_and_projection_boundary(
+    tmp_path: Path,
+    blockers: int,
+    *,
+    truncated: bool,
+) -> None:
+    _fixture(tmp_path)
+    home = tmp_path / "home"
+    _qualified_edge_key(home)
+    with sqlite3.connect(home / "state_5.sqlite") as connection:
+        for number in range(10000, 10000 + blockers):
+            _insert_thread(connection, number, 1)
+    ancestry = AdvisoryAncestry()
+    read_closed_work_facts(
+        home,
+        _CUTOFF,
+        frozenset({_id(1)}),
+        frozenset({_id(1)}),
+        collection_limits(),
+        advisory_ancestry=ancestry,
+    )
+    assert ancestry.truncated is truncated
+    assert len(ancestry.rows) == min(blockers + 1, 1000)
+    if not truncated:
+        assert {row[0] for row in ancestry.rows} == {
+            str(_id(number).value) for number in [1, *range(10000, 10000 + blockers)]
+        }
+
+
+def _qualified_threads(home: Path, numbers: range, *, attached: bool = False) -> None:
+    with sqlite3.connect(home / "state_5.sqlite") as connection:
+        for number in numbers:
+            identifier = str(_id(number).value)
+            path = home / "sessions" / f"rollout-2026-06-01T00-00-00-{identifier}.jsonl"
+            connection.execute(
+                "INSERT INTO threads(id,rollout_path,created_at,updated_at,source,model_provider,"
+                "cwd,title,sandbox_policy,approval_mode,created_at_ms,updated_at_ms,history_mode,"
+                "attached_thread_parent_id) "
+                "SELECT ?,?,created_at,updated_at,source,model_provider,cwd,title,sandbox_policy,"
+                "approval_mode,created_at_ms,updated_at_ms,history_mode,? FROM threads WHERE id=?",
+                (identifier, str(path), ROOT if attached else None, ROOT),
+            )
+
+
+def test_contract_schema_many_roots_actual_reader(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    make_home(home)
+    _qualified_threads(home, range(10000, 10501))
+    roots = frozenset(_id(number) for number in range(10000, 10500))
+    with sqlite3.connect(home / "state_5.sqlite") as connection:
+        connection.execute(
+            "INSERT INTO thread_spawn_edges VALUES (?, ?, 'closed')",
+            (str(_id(10000).value), str(_id(10500).value)),
+        )
+    facts = read_closed_work_facts(home, _CUTOFF, roots, frozenset(), collection_limits())
+    assert {row.id for row in facts.snapshot.threads} == roots | {_id(10500)}
+    assert {
+        (edge.parent_thread_id, edge.child_thread_id) for edge in facts.snapshot.spawn_edges
+    } == {(_id(10000), _id(10500))}
+
+
+def test_contract_schema_attachment_ancestry_many_seeds(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    make_home(home)
+    _qualified_threads(home, range(10000, 10499), attached=True)
+    root = ThreadId.parse(ROOT)
+    ancestry = AdvisoryAncestry()
+    read_closed_work_facts(
+        home,
+        _CUTOFF,
+        frozenset({root}),
+        frozenset({root}),
+        collection_limits(),
+        advisory_ancestry=ancestry,
+    )
+    assert not ancestry.truncated
+    assert {row[0] for row in ancestry.rows} == {
+        ROOT,
+        *(str(_id(number).value) for number in range(10000, 10499)),
+    }

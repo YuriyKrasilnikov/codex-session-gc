@@ -150,7 +150,8 @@ def read_closed_work_facts(  # noqa: C901, PLR0912, PLR0913, PLR0915
         scope = tuple(
             row[0]
             for row in connection.execute(
-                f"WITH RECURSIVE scope(id) AS (VALUES {marks} UNION "
+                f"WITH RECURSIVE seeds(id) AS (VALUES {marks}), "
+                "scope(id) AS (SELECT id FROM seeds UNION "
                 "SELECT child_thread_id FROM thread_spawn_edges "
                 "JOIN scope ON parent_thread_id=scope.id) "
                 "SELECT id FROM scope",
@@ -206,7 +207,8 @@ def read_closed_work_facts(  # noqa: C901, PLR0912, PLR0913, PLR0915
                 limit = ADVISORY_PROJECTION_LIMIT + 1
                 ancestry = tuple(
                     connection.execute(
-                        f"WITH RECURSIVE ancestry(id) AS (VALUES {seed_marks} UNION "
+                        f"WITH RECURSIVE seeds(id) AS (VALUES {seed_marks}), "
+                        "ancestry(id) AS (SELECT id FROM seeds UNION "
                         "SELECT e.parent_thread_id FROM thread_spawn_edges e "
                         "JOIN ancestry a ON e.child_thread_id=a.id LIMIT ?) "
                         "SELECT id,source FROM threads "
