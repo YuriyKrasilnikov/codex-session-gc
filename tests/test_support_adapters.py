@@ -79,6 +79,19 @@ def _record_assertions(report: dict[str, object], digest: str) -> None:
         pytest.fail("Support claim gained cleanup authority")
 
 
+def _coverage_assertions(original: dict[str, object], home: Path, board: Path) -> None:
+    coverage = _mapping(original["coverage"])
+    _require(coverage["inspected_root"] == str(home), "Wrong coverage root")
+    _require(coverage["producer_root_observation"] == "not_observed", "Producer root inferred")
+    observations = coverage["observations"]
+    if not isinstance(observations, list):
+        pytest.fail("Coverage observations are absent")
+    observed = _mapping(observations[0])
+    _require(observed["path"] == str(board), "Wrong coverage path")
+    _require(observed["presence"] == "present", "Board presence missing")
+    _require(observed["profile_relation"] == "outside_profile", "Wrong profile relation")
+
+
 def test_doctor_and_mcp_select_explicit_records_without_restart(
     tmp_path: Path,
     environment: tuple[Path, Path],
@@ -88,6 +101,8 @@ def test_doctor_and_mcp_select_explicit_records_without_restart(
     """New imported bytes are visible on the next call under a fixed MCP scope."""
     home, helper = environment
     layout, identifier, artifact, identity, source, verifier = _fixture(tmp_path)
+    board = home / "message_board_guardian_1.sqlite"
+    board.write_bytes(b"not sqlite")
 
     async def promote(expected: ArtifactIdentity, asset_id: int) -> ImportedSupport:
         with await verify_artifact(artifact, expected, source, trusted_gh=verifier) as lease:
@@ -126,6 +141,7 @@ def test_doctor_and_mcp_select_explicit_records_without_restart(
                 _mapping(original["source_support"])["origin"] == "bundled_static_app_data",
                 "Bundled default changed",
             )
+            _coverage_assertions(original, home, board)
             first_report = _data(
                 await session.call_tool(
                     "compatibility_status",

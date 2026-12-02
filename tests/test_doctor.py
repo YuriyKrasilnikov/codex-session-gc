@@ -9,18 +9,20 @@ import json
 import os
 import socket
 import sqlite3
+import time
 from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
 from importlib.resources import files
+from pathlib import Path
 from shlex import quote
-from typing import TYPE_CHECKING
 
 import pytest
 
 from codex_session_gc import diagnostics
 from codex_session_gc.cli.main import main
 from codex_session_gc.compatibility import observation
+from codex_session_gc.compatibility.coverage import observe_coverage
 from codex_session_gc.compatibility.record import (
     BindingState,
     ProducerIdentity,
@@ -37,9 +39,6 @@ from codex_session_gc.execution.closed_work_request import (
     validate_database_schema,
 )
 from codex_session_gc.sqlite_read import read_transaction
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _source(home: Path) -> dict[Path, tuple[bytes, int, int, int]]:
@@ -558,3 +557,133 @@ def test_source_support_observation_does_not_open_network(
     result = diagnostics.inspect_compatibility(home, helper)
     _equal(result.source_support.origin, observation.RecordOrigin.BUNDLED)
     _equal(result.source_support.claim_verified, expected=False)
+
+
+def test_coverage_regular_file_and_cli(
+    environment: tuple[Path, Path], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Check the bounded path observation and its presentation."""
+    home, helper = environment
+    path = home / "message_board_guardian_1.sqlite"
+    for content in (b"", b"not sqlite"):
+        path.write_bytes(content)
+        before = _source(home)[path]
+        args = ["doctor", "--home", str(home), "--helper", str(helper)]
+        _equal(main([*args, "--json"]), 0)
+        coverage = json.loads(capsys.readouterr().out)["coverage"]
+        item = coverage["observations"][0]
+        _equal(coverage["inspected_root"], str(home))
+        _equal(coverage["producer_root_observation"], "not_observed")
+        _equal(item["path"], str(path))
+        _equal(item["presence"], "present")
+        _equal(item["profile_relation"], "outside_profile")
+        _equal("schema and use were not checked" in item["detail"], expected=True)
+        _equal(main(args), 0)
+        output = capsys.readouterr().out
+        _equal(str(path) in output, expected=True)
+        _equal("outside_profile" in output, expected=True)
+        _equal(_source(home)[path], before)
+
+
+def test_coverage_absence_and_other_home(environment: tuple[Path, Path], tmp_path: Path) -> None:
+    """Check the bounded path observation and its presentation."""
+    home, helper = environment
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "message_board_guardian_1.sqlite").touch()
+    first = diagnostics.inspect_compatibility(home, helper).coverage
+    second = diagnostics.inspect_compatibility(other, helper).coverage
+    _equal(first.observations[0].presence, "absent_at_path")
+    _equal("other roots were not checked" in first.observations[0].detail, expected=True)
+    _equal(second.observations[0].presence, "present")
+    _equal(second.producer_root_observation, "not_observed")
+    _equal(not (home / "message_board_guardian_1.sqlite").exists(), expected=True)
+
+
+@pytest.mark.parametrize("kind", ["symlink", "directory", "fifo"])
+def test_coverage_nonregular_is_unknown(environment: tuple[Path, Path], kind: str) -> None:
+    """Check the bounded path observation and its presentation."""
+    home, helper = environment
+    path = home / "message_board_guardian_1.sqlite"
+    if kind == "symlink":
+        path.symlink_to(home / "missing-target")
+    elif kind == "directory":
+        path.mkdir()
+    else:
+        os.mkfifo(path)
+    item = diagnostics.inspect_compatibility(home, helper).coverage.observations[0]
+    _equal(item.presence, "unknown")
+    _equal("not a regular file" in item.detail, expected=True)
+
+
+def test_coverage_failures_and_profile_relation(
+    environment: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Check the bounded path observation and its presentation."""
+    home, helper = environment
+    path = home / "message_board_guardian_1.sqlite"
+    path.touch()
+    _equal(
+        observe_coverage(home, {path.name}, time.monotonic() + 1).observations[0].profile_relation,
+        "declared_in_profile",
+    )
+    _equal(observe_coverage(home, set(), 0).observations[0].presence, "unknown")
+
+    def invalid_profile() -> None:
+        message = "invalid"
+        raise ContractRefused(message)
+
+    monkeypatch.setattr(diagnostics, "load_closed_work_contract", invalid_profile)
+    item = diagnostics.inspect_compatibility(home, helper).coverage.observations[0]
+    _equal(item.presence == "present", expected=True)
+    _equal(item.profile_relation == "unknown", expected=True)
+    path.unlink()
+    home.rename(home.with_name("moved"))
+    home.write_text("not a directory")
+    item = observe_coverage(home, None, time.monotonic() + 1).observations[0]
+    _equal(item.presence == "unknown", expected=True)
+    _equal("Not a directory" in item.detail, expected=True)
+
+
+def test_coverage_permission_error_is_unknown(
+    environment: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An access refusal is not evidence of absence or support."""
+    home, _ = environment
+    original = Path.lstat
+
+    def denied(path: Path) -> os.stat_result:
+        if path == home / "message_board_guardian_1.sqlite":
+            raise PermissionError(13, "Permission denied", str(path))
+        return original(path)
+
+    monkeypatch.setattr(Path, "lstat", denied)
+    item = observe_coverage(home, set(), time.monotonic() + 1).observations[0]
+    _equal(item.presence, "unknown")
+    _equal("Permission denied" in item.detail, expected=True)
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_coverage_late_lstat_result_is_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, missing: bool
+) -> None:
+    """Do not accept either metadata result after the cooperative deadline."""
+    path = tmp_path / "message_board_guardian_1.sqlite"
+    path.touch()
+    original = Path.lstat
+    calls = 0
+    clock = iter((0.0, 2.0))
+
+    def late_lstat(candidate: Path) -> os.stat_result:
+        nonlocal calls
+        calls += 1
+        if missing:
+            raise FileNotFoundError
+        return original(candidate)
+
+    monkeypatch.setattr(Path, "lstat", late_lstat)
+    monkeypatch.setattr(time, "monotonic", lambda: next(clock))
+    item = observe_coverage(tmp_path, set(), 1.0).observations[0]
+    _equal(calls, 1)
+    _equal(item.presence, "unknown")
+    _equal("timeout" in item.detail, expected=True)
