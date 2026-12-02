@@ -19,9 +19,6 @@
       "description": "This scoped assessment does not certify historical-body integrity, a complete Core lifecycle, generic Rust equivalence or the source and signature of an observed producer binary."
     },
     {
-      "description": "Only qualified owner, provider, attachment and Guardian representations are covered; unsupported Internal Guardian selections remain protected or refused."
-    },
-    {
       "description": "This record does not establish producer binary identity, verify its own origin, prove current quiescence or authorize a cleanup operation."
     },
     {
@@ -31,16 +28,19 @@
       "description": "Ordinary cache, plugin, process and output paths do not alias selected storage locations."
     },
     {
-      "description": "Stock tests used a local scripted model provider and the observed 0.172.0 producer. Additional Guardian and attachment representations have disposable storage-fixture coverage. All clients deleting from a home must use the Keep-capable helper to enforce Keep marks."
-    },
-    {
       "description": "The observed producer executable digest identifies the executable exercised. It does not attest the build provenance of a caller-provided producer."
     },
     {
       "description": "The released profile covers the ordinary on-disk agent board. A home using the separate Guardian V3 board message_board_guardian_1.sqlite is outside this cleanup assessment. Check the effective producer SQLite directory and its configuration separately from doctor."
     },
     {
-      "description": "Realtime storage checks cover seeded canonical rows and retained stock reads. Live voice transport and the full checkpoint rollback and realtime recovery lifecycle were not qualified."
+      "description": "Stock tests used a scripted local model provider; all cleanup clients for a home must use a Keep-capable helper. Specialized Guardian owner-policy and rollback materialization/migration are outside this assessment."
+    },
+    {
+      "description": "Live realtime transport, the full realtime recovery lifecycle and rollback migration are outside this assessment."
+    },
+    {
+      "description": "The retained settings observation used explicit configurations. Implicit storage-sender fallback and actual legacy rollback materialization or migration were not observed."
     }
   ],
   "coverage_complete": true,
@@ -51,68 +51,88 @@
     "profile_sha256": "15397f1e32ff5630c872bb436b9bf3ec0edf53cb19150b2154c0e174a7bcf117"
   },
   "record_version": 1,
-  "report_sha256": "536fb08a35d11daa85a37bb86a20ca9e074732b2f406bffdd39d9d32f83e2d53",
+  "report_sha256": "93c334b812a7237f232f56507defc822f621cf24b0cacf1347abff8b6fc7e6fa",
   "review": {
-    "scope": "Selected technically stopped persistent local work produced by stock Codex CLI 0.172.0 on the qualified Ubuntu 26.04 LTS x86_64 host. The released wire-7 helper, raw profile and native inputs remain the qualified execution identities. This scope covers V1 legacy and V2 legacy and paginated histories, retained providers, and ordinary board storage. File-backed Guardian V3 boards and live realtime transport are outside the observed scope.",
-    "source": "scoped-source-assessment:sha256:536fb08a35d11daa85a37bb86a20ca9e074732b2f406bffdd39d9d32f83e2d53"
+    "scope": "Selected technically stopped persistent ordinary local stock CLI 0.173.0 work in V1 legacy, V2 legacy and V2 paginated modes on qualified Ubuntu 26.04 LTS x86_64. File-backed Guardian V3, specialized Guardian owner policy and actual rollback materialization/migration are outside this assessment.",
+    "source": "scoped-source-assessment:sha256:93c334b812a7237f232f56507defc822f621cf24b0cacf1347abff8b6fc7e6fa"
   },
   "source_origin": {
-    "scope": "Selected technically stopped persistent local work produced by stock Codex CLI 0.172.0 on the qualified Ubuntu 26.04 LTS x86_64 host. The released wire-7 helper, raw profile and native inputs remain the qualified execution identities. This scope covers V1 legacy and V2 legacy and paginated histories, retained providers, and ordinary board storage. File-backed Guardian V3 boards and live realtime transport are outside the observed scope.",
-    "source": "https://github.com/openai/codex/tree/3d86e43b075adeba2193ec5c22ac92f55afd82e6"
+    "scope": "Selected technically stopped persistent ordinary local stock CLI 0.173.0 work in V1 legacy, V2 legacy and V2 paginated modes on qualified Ubuntu 26.04 LTS x86_64. File-backed Guardian V3, specialized Guardian owner policy and actual rollback materialization/migration are outside this assessment.",
+    "source": "https://github.com/openai/codex/tree/fcff6f6317b59220fa4a928b10c8f75cc706960d"
   },
   "status": "supported_within_scope",
   "target": {
-    "observed_binary_sha256": "ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d",
+    "observed_binary_sha256": "fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63",
     "repository": "openai/codex",
     "source": {
-      "commit": "3d86e43b075adeba2193ec5c22ac92f55afd82e6",
-      "ref": "refs/tags/rust-v0.172.0"
+      "commit": "fcff6f6317b59220fa4a928b10c8f75cc706960d",
+      "ref": "refs/tags/rust-v0.173.0"
     }
   },
   "witnesses": [
     {
-      "reference": "native-qualification-id:sha256:e80bb767bd6d4c67eb1b15d9595b1d8486a0d42b6e46dd9dbbe7656947fac362",
-      "scope": "Matched wire-7 helper and Keep. Disposable native storage fixtures cover qualified representation, ownership, writer and exact-effect checks."
+      "reference": "v1-legacy:sha256:4edb26d0a6587e09e4a338b6481bb0925e4e3f31ae03c7670c210975ed7cfeb2",
+      "scope": "Live writer refused; stopped selected child removed, retained parent and sibling readable; unrelated turn completed."
     },
     {
-      "reference": "stock-trace:sha256:eaef6ce7d691fdb3bdd460f142b772c3041b3d460997ca72b0e479e8c6f89a10",
-      "scope": "V1 legacy on stock 0.172.0 refused a live writer, removed only the stopped child, and let an unrelated turn complete. A retained parent resumed."
+      "reference": "v2-legacy:sha256:bd4955a4e2570d91bd2de267274a874617596ec003c458d56776fe42646b7b27",
+      "scope": "Live writer refused; stopped selected child removed, retained parent and sibling readable; unrelated turn completed."
     },
     {
-      "reference": "stock-trace:sha256:9c41a141662c47ddb860e8fa9c7c351528134ddb5508a481832aafbc4a98e458",
-      "scope": "V2 legacy on stock 0.172.0 refused a live writer, removed only the stopped child, and let an unrelated turn complete. A retained parent resumed."
+      "reference": "v2-paginated:sha256:1d8d5ef46a6617d1d8a7500fa8aef557c10354c0cade50485d5a51d16f519d63",
+      "scope": "Live writer refused; stopped selected child removed, retained parent and sibling readable; unrelated turn completed."
     },
     {
-      "reference": "stock-trace:sha256:4dad99739deb453599d999fa3a3087c617bb6d9123ae311bd91a1976f935e6a2",
-      "scope": "V2 paginated on stock 0.172.0 refused a live writer, removed only the stopped child, and let an unrelated turn complete. A retained parent resumed."
+      "reference": "stock-keep:sha256:af7c4ed9b655677d44d53da17af7fd3f2f5abab184996dc836b609daaeafa95d",
+      "scope": "Installed CLI retained stock-created child under Keep; refused without helper dispatch; after clear, exact selected child removed."
     },
     {
-      "reference": "installed-cli-mcp:sha256:0f87d6a2e665d069cc6769c45e4e6a1f27349244ba4dedd4596ef1b47cee3e2f",
-      "scope": "The installed CLI enforced Keep and removed one selected child after the mark was cleared. The installed MCP removed one child and returned the original outcome after restart without re-dispatch."
+      "reference": "interrupt:sha256:90f98313eb0bba229f933f21c0039cbdd105d49e26d5a87d2b00281a0345a765",
+      "scope": "Stock 0.173 producer fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63: synthetic child final injected while V2 parent sampled; live refusal, stopped exact cleanup, fresh parent context contained it once."
     },
     {
-      "reference": "realtime-projection:sha256:540fca38db37708b121f069ddb98411d4283f53e74af85e63b25369d722b7962",
-      "scope": "Stock Codex projected explicit canonical realtime seed records from the parent and child. The installed GC removed only the selected child’s rows and rollout. The retained parent returned the same realtime page from a fresh producer."
+      "reference": "retained-fork-plan:sha256:223aae829b017fdd060375758d9797b9598298c59b2761dcb9df308c70995c78",
+      "scope": "Selected reverted provider retained as required by fork; no deletion."
     },
     {
-      "reference": "interrupted-parent:sha256:12bc71e9d54befd36be60637727386a6e4dec2c5781482727153ce02d05607ee",
-      "scope": "A stock V2 parent accepted a test child reply before interruption. The helper refused the live work, then removed the selected child after shutdown. The next turn in the retained parent observed the reply exactly once."
+      "reference": "retained-fork-apply:sha256:9b62600a6d10d6038d1e190a6be3f59f63f20eeb648f267f65f33e1aacf2e03c",
+      "scope": "Selected child cleanup on stock-created home."
     },
     {
-      "reference": "retained-fork:sha256:ac0d3205798298da7bd89ab7b996999a19633a01dac40ce3e8ce71b7e5046c1d",
-      "scope": "The preview protected the provider required by a paginated fork. After exact removal of a sibling child, both retained rollouts kept their bytes and a fresh stock process read and resumed them."
+      "reference": "retained-fork-resume:sha256:686e5d47a34acfd7534f78238e699e11a8af313efc48007a9b6d6c664c33ca9d",
+      "scope": "Fresh stock read and resume of retained parent and fork."
     },
     {
-      "reference": "distinct-revert:sha256:8b6df6121e61bccade5012d02cc5575c242b2dfb1f64ffd18c7467de159b59c2",
-      "scope": "A stock revert wrote a different physical rollout ID. The installed plan identified both the original and current rollout as one logical thread’s history."
+      "reference": "context-window:sha256:3104aecf27d97b8b66dadae0d0062b39a770e70b72fa6fab3433737607f3b055",
+      "scope": "Cold stock context-window/header observation."
     },
     {
-      "reference": "ordinary-board:sha256:c86def71625f338b0c70f0de584855ae5a21ccb0d85a7d6fd70cd6e189482b2b",
-      "scope": "The published helper preserved an unrelated root, bounded ordinary board cleanup, rejected the old schema and extra trigger, and prevented late root writes in native storage fixtures."
+      "reference": "revert:sha256:2468ee7ca76e34428cfd8da40dfc839701099818875237592e9a1545975d1896",
+      "scope": "Stock revert observed distinct physical identity."
     },
     {
-      "reference": "stock-mcp-calls:sha256:8cb9558b673e642c97f4902f6f139bac9e924f20367a92b1959c26b75f536436",
-      "scope": "A fresh app-server discovered the server, called the installed compatibility tool in its first test thread, and called it again from a second thread in the same process."
+      "reference": "compression:sha256:6dabb53393c89a968bcf1b5b7ec4a264ef7fe531bd877235064c74fd25a33d4d",
+      "scope": "After earlier GC, stock compression created zstd and stock read and resumed it; no GC with zstd or complete lifecycle is established."
+    },
+    {
+      "reference": "retention:sha256:ef43ec0b787a6183186bdb07f7790685f3a5058b95e54a2731553009fe890450",
+      "scope": "After exact child cleanup and cold resume under explicit corresponding configurations, parent and fork settings fields with distinct retention values remained unchanged; full rollout byte equality was not measured."
+    },
+    {
+      "reference": "mcp-model-turns:sha256:0df8719b7fe9839cf71f16c9ce913473ec5a30432938276d994442c581429e48",
+      "scope": "Two stock model turns in distinct threads successfully invoked compatibility_status."
+    },
+    {
+      "reference": "mcp-thread-unload:sha256:137c3bd7238e123a1f056ca5f7d9d0465fd4b77c8618d83f5b848702b212b33b",
+      "scope": "Thread-scoped calls: first thread unloaded, second remained and called the same installed server process; one PID observed."
+    },
+    {
+      "reference": "mcp-stale-control:sha256:2a3eea33b8247066b1b7a072a6a4ae3b7fe58e510ec6fa19f6cb80bdb664aad5",
+      "scope": "Stock shared service with synthetic catalogue: old snapshot refused and current snapshot succeeded in the matched control."
+    },
+    {
+      "reference": "mcp-sdk-restart:sha256:bdc76874ef1b6098d23fab5d406a1788e8fabdceeffbeb1b58619211163e509d",
+      "scope": "Synthetic SDK fixture: exact confirmation completed; restart returned saved outcome without redispatch; absent pending receipt remained unknown."
     }
   ]
 }

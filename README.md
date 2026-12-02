@@ -14,7 +14,16 @@ Explicit Guardian histories can also be selected. Their historical parent associ
 does not select or require deletion of the parent. Age is a caller-supplied filter,
 not a fixed retention policy.
 
-## What is new in 0.7.1
+## What is new in 0.8.0
+
+The bundled assessment covers selected stopped local Codex CLI 0.173.0 work
+within the stated conditions, using the existing qualified helper and profile.
+Doctor and MCP now report a named-path observation for the separate Guardian V3
+board, including whether that path is outside the loaded profile. This observation
+does not discover the producer root or authorize deletion.
+[Compatibility details](docs/compatibility.md#080-contract)
+
+## What was new in 0.7.1
 
 - Interactive date filters and MCP accept calendar dates as UTC midnight and
   validate timestamps with their timezone. Direct `--cutoff` requires an explicit
@@ -97,7 +106,7 @@ its content scrolls in compact windows.
 
 ## Download and install
 
-The 0.7.1 installation workflow uses a matched Linux x86_64
+The 0.8.0 installation workflow uses a matched Linux x86_64
 bundle and a standard-library installer. Obtain the published assets and independently
 verify their attestations before using them. Python 3.14 or newer, `uv` and a
 separately trusted GitHub CLI (`gh`) are prerequisites. The qualified deployment
@@ -116,10 +125,10 @@ bootstrap before executing it; an unverified installer cannot verify itself:
 set -eu
 mkdir codex-session-gc-download
 cd codex-session-gc-download
-curl --fail --location --output codex-session-gc-installer-0.7.1.pyz \
-  https://github.com/YuriyKrasilnikov/codex-session-gc/releases/download/v0.7.1/codex-session-gc-installer-0.7.1.pyz
+curl --fail --location --output codex-session-gc-installer-0.8.0.pyz \
+  https://github.com/YuriyKrasilnikov/codex-session-gc/releases/download/v0.8.0/codex-session-gc-installer-0.8.0.pyz
 GC_ASSEMBLY_COMMIT=FULL_40_CHARACTER_ASSEMBLY_COMMIT
-gh attestation verify codex-session-gc-installer-0.7.1.pyz \
+gh attestation verify codex-session-gc-installer-0.8.0.pyz \
   --repo YuriyKrasilnikov/codex-session-gc \
   --signer-workflow YuriyKrasilnikov/codex-session-gc/.github/workflows/artifacts.yml \
   --source-digest "$GC_ASSEMBLY_COMMIT" --source-ref refs/heads/main \
@@ -137,13 +146,13 @@ prints an installation ID; retain that exact ID for activation and recovery.
 Substitute your actual existing Codex home and receipt directory:
 
 ```sh
-python3.14 -I codex-session-gc-installer-0.7.1.pyz --release v0.7.1 \
+python3.14 -I codex-session-gc-installer-0.8.0.pyz --release v0.8.0 \
   --action stage --gh /absolute/path/to/gh --uv /absolute/path/to/uv \
   --python /absolute/path/to/python3.14
-python3.14 -I codex-session-gc-installer-0.7.1.pyz --action activate \
+python3.14 -I codex-session-gc-installer-0.8.0.pyz --action activate \
   --installation-id INSTALLATION_UUID --home /absolute/codex-home \
   --receipt-dir /absolute/receipt-directory
-python3.14 -I codex-session-gc-installer-0.7.1.pyz --action status \
+python3.14 -I codex-session-gc-installer-0.8.0.pyz --action status \
   --installation-id INSTALLATION_UUID
 ```
 
@@ -202,7 +211,9 @@ codex-session-gc doctor --home /absolute/codex-home --helper /absolute/release/c
 codex-session-gc doctor --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native --json
 ```
 
-The report shows the raw installed profile SHA-256, source identity, expected and
+The report also observes a named Guardian V3 board path under the selected home;
+other roots and use of that file are not established. MCP `compatibility_status`
+reports the same coverage. The report shows the raw installed profile SHA-256, source identity, expected and
 observed helper digests, and each declared database's schema/migration result.
 An absent optional database differs from a missing authoritative state database,
 a mismatch, or an unavailable observation. Exit status is 0 when the supplied
@@ -219,8 +230,8 @@ permission to delete; execution still requires native ownership and fresh checks
 The source-support claim is separate from these local observations. Producer
 identity supplied on the command line remains an unverified caller observation;
 an unknown running binary origin is not inferred from a version string.
-By default, doctor observes the bundled support record. Version 0.6.1 bundles
-the assessment for Codex CLI 0.172.0. To compare an explicitly imported record
+By default, doctor observes the bundled support record. Version 0.8.0 bundles
+the assessment for Codex CLI 0.173.0. To compare an explicitly imported record
 against the current profile and helper, use the returned record and context
 digests:
 
@@ -575,9 +586,9 @@ or be closed; selecting that parent never implicitly selects the Guardian. Exact
 selected-owner rows in `guardian_review_feedback` and `thread_read_receipts` are
 deleted for both ordinary and Guardian histories; unselected opaque rows remain
 untouched. Matched retained Guardians keep their existing physical writer guards.
-Stock observations for the wire-7 helper cover stopped local Codex CLI 0.172.0
+Stock observations for the wire-7 helper cover stopped local Codex CLI 0.173.0
 work in the named V1 and V2 history modes described in
-[the 0.6.1 compatibility contract](docs/compatibility.md#061-contract).
+[the 0.8.0 compatibility contract](docs/compatibility.md#080-contract).
 The separate file-backed Guardian V3 board, custom internal controllers and
 arbitrary direct ephemeral-library access are outside the qualified scope.
 
