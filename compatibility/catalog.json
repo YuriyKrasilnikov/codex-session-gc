@@ -33,13 +33,49 @@
       },
       "manifest_sha256": "ad821da7a37b15c838bc3036b00bb49b56f2a56025fbc238baa04d2e17ece457",
       "version": "0.8.0"
+    },
+    {
+      "catalog_client_version": 1,
+      "decisions": [
+        {
+          "qualification": {
+            "report_sha256": "cd4a11254da29cbf6aff64032adba755eaa16657996df08673ffcb00a7555a7b",
+            "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.1 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope."
+          },
+          "reason": null,
+          "record_sha256": "6df042b6ac53cd18feb0127a727ee507787581d012fb54e01711a0c95fe2d047",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "68bee04c62461278e97c4b88a9b04770aaa8539b",
+              "ref": "refs/tags/rust-v0.177.1"
+            }
+          }
+        }
+      ],
+      "execution": {
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "native_inputs_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde",
+        "profile_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b"
+      },
+      "gc_source": {
+        "commit": "c51976b422a00d0a971140dd5fe2e947df8627d1",
+        "ref": "refs/heads/main"
+      },
+      "manifest_sha256": "7aa812278f64e3cbb26c3182993ad304d021e13c052f9bee2bd204f3790ada49",
+      "version": "0.9.0"
     }
   ],
   "records": [
     {
       "sha256": "9f931a19081beff0a186dccc989ffd015b30dff899f7f73ab445a8d94077cf56",
       "size": 8684
+    },
+    {
+      "sha256": "6df042b6ac53cd18feb0127a727ee507787581d012fb54e01711a0c95fe2d047",
+      "size": 6789
     }
   ],
-  "revision": 1
+  "revision": 2
 }
