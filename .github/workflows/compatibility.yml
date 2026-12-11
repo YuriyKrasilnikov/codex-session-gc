@@ -157,6 +157,20 @@ jobs:
         with:
           name: compatibility-site
           path: ${{ runner.temp }}/compat-site
+      - name: Restore private publication directory permissions
+        run: |
+          set -eu
+          [[ "$GITHUB_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$GITHUB_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          for directory in \
+            "$RUNNER_TEMP/compat-site" \
+            "$RUNNER_TEMP/compat-site/compatibility" \
+            "$RUNNER_TEMP/compat-site/compatibility/publications" \
+            "$RUNNER_TEMP/compat-site/compatibility/publications/$GITHUB_RUN_ID" \
+            "$RUNNER_TEMP/compat-site/compatibility/publications/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"; do
+            test -d "$directory" && test ! -L "$directory" && test -O "$directory"
+          done
+          chmod 0700 -- "$RUNNER_TEMP/compat-site/compatibility/publications/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
       - name: Revalidate source, release and publication floor
         run: python3 -m tools.compatibility.publication predeploy --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --site "$RUNNER_TEMP/compat-site"
       - id: deploy
