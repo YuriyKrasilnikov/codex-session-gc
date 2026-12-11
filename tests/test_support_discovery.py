@@ -51,6 +51,38 @@ class Transport:
         sink(raw)
 
 
+class _ResponseWriter:
+    """Model graceful close and abort for a controlled HTTP response."""
+
+    def __init__(self, *, unread: bool) -> None:
+        self.transport = self
+        self.unread = unread
+        self.aborted = False
+        self.closed = False
+        self.waited = False
+
+    def write(self, _data: bytes) -> None:
+        """Accept the fixture request."""
+
+    async def drain(self) -> None:
+        """Complete the fixture write."""
+
+    def abort(self) -> None:
+        """Record the abort of an unread response."""
+        self.aborted = True
+
+    def close(self) -> None:
+        """Record a graceful close."""
+        self.closed = True
+
+    async def wait_closed(self) -> None:
+        """Simulate TLS failure if an unread response is closed gracefully."""
+        self.waited = True
+        if self.unread:
+            msg = "Simulated TLS shutdown failure with unread bytes"
+            raise OSError(msg)
+
+
 def _responses(
     *, status: str = "completed", conclusion: str | None = "success"
 ) -> dict[str, bytes]:
@@ -153,6 +185,11 @@ def test_transport_purposes_are_closed() -> None:
     with pytest.raises(DownloadError):
         _target("https://example.com/", purpose="compatibility")
     with pytest.raises(DownloadError):
+        _target(
+            "https://api.github.com/repos/another/codex-session-gc/git/ref/heads/main",
+            purpose="compatibility",
+        )
+    with pytest.raises(DownloadError):
         _target("https://yuriykrasilnikov.github.io/other/", purpose="compatibility")
     with pytest.raises(DownloadError):
         HttpsTransport(purpose="other")  # type: ignore[arg-type]
@@ -190,22 +227,10 @@ def test_http_404_is_distinct_from_other_failures(
     monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
     """Only an actual 404 is classified as a missing resource."""
+    writer = _ResponseWriter(unread=True)
 
-    class Writer:
-        def write(self, data: bytes) -> None:
-            pass
-
-        async def drain(self) -> None:
-            pass
-
-        def close(self) -> None:
-            pass
-
-        async def wait_closed(self) -> None:
-            pass
-
-    async def connect(*_args: object, **_kwargs: object) -> tuple[object, Writer]:
-        return object(), Writer()
+    async def connect(*_args: object, **_kwargs: object) -> tuple[object, _ResponseWriter]:
+        return object(), writer
 
     async def headers(_reader: object) -> tuple[int, dict[str, str]]:
         return status, {}
@@ -225,6 +250,8 @@ def test_http_404_is_distinct_from_other_failures(
             )
         if status != not_found and isinstance(error.value, HttpNotFoundError):
             pytest.fail("Non-404 response was classified as missing")
+        if not writer.aborted or writer.closed or writer.waited:
+            pytest.fail("Unread error response was not aborted")
 
     asyncio.run(run())
 
@@ -259,3 +286,119 @@ def test_completed_job_requires_known_conclusion(conclusion: str | None) -> None
             await discover_catalog_publication(transport, limits)
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "/git/ref/heads/main",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=push&status=success&per_page=1",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=1",
+        "/deployments?environment=github-pages&per_page=3",
+        "/actions/runs/51/attempts/2/jobs?per_page=100&page=1",
+        "/actions/runs/51/attempts/2/jobs?per_page=100",
+        "/actions/runs/51/attempts/2",
+    ],
+)
+def test_publisher_fixed_api_routes_are_allowed(suffix: str) -> None:
+    """The publisher's exact public metadata requests use the channel transport."""
+    host, target = _target(API_BASE + suffix, purpose="compatibility")
+    if host != "api.github.com" or target != f"/repos/{REPOSITORY}{suffix}":
+        pytest.fail("Publisher route was not retained")
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "/actions/runs/51/attempts/2/other",
+        "/actions/runs/51/attempts/2/jobs?per_page=2",
+        "/actions/runs/51/attempts/2/../../deployments?environment=github-pages&per_page=3",
+        "/git/ref/heads/main?extra=1",
+        "/git/ref/heads/other",
+        "/actions/workflows/other.yml/runs?branch=main&event=push&status=success&per_page=1",
+        "/actions/workflows/compatibility.yml/runs?branch=other&event=push&status=success&per_page=1",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=schedule&status=success&per_page=1",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=push&status=failure&per_page=1",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=push&status=success&per_page=2",
+        "/actions/workflows/compatibility.yml/runs?branch=main&event=push&status=success&per_page=1&extra=1",
+        "/deployments?environment=other&per_page=3",
+        "/deployments?environment=github-pages&per_page=4",
+        "/deployments",
+        "/pages",
+    ],
+)
+def test_publisher_neighboring_api_routes_are_refused(suffix: str) -> None:
+    """Other branches, workflows, filters, and authenticated Pages access are refused."""
+    with pytest.raises(DownloadError):
+        _target(API_BASE + suffix, purpose="compatibility")
+
+
+def test_redirect_abort_then_complete_response_closes_gracefully(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Redirect bodies are abandoned; a fully consumed success closes normally."""
+    writers = [_ResponseWriter(unread=True), _ResponseWriter(unread=False)]
+    responses = [
+        b"HTTP/1.1 302 Found\r\nLocation: https://github.com/asset\r\nContent-Length: 3\r\n\r\nold",
+        b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok",
+    ]
+    index = 0
+
+    async def connect(
+        *_args: object, **_kwargs: object
+    ) -> tuple[asyncio.StreamReader, _ResponseWriter]:
+        nonlocal index
+        reader = asyncio.StreamReader()
+        reader.feed_data(responses[index])
+        reader.feed_eof()
+        writer = writers[index]
+        index += 1
+        return reader, writer
+
+    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+
+    async def run() -> None:
+        data = bytearray()
+        await HttpsTransport().get(
+            "https://api.github.com/repos/example",
+            limit=16,
+            deadline=asyncio.get_running_loop().time() + 5,
+            sink=data.extend,
+        )
+        if data != b"ok":
+            pytest.fail("Successful response body changed")
+
+    asyncio.run(run())
+    first, second = writers
+    if not first.aborted or first.closed or first.waited:
+        pytest.fail("Redirect response did not abort")
+    if second.aborted or not second.closed or not second.waited:
+        pytest.fail("Complete response did not close gracefully")
+
+
+def test_truncated_response_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A partially consumed success aborts rather than masking the read failure."""
+    writer = _ResponseWriter(unread=True)
+
+    async def connect(
+        *_args: object, **_kwargs: object
+    ) -> tuple[asyncio.StreamReader, _ResponseWriter]:
+        reader = asyncio.StreamReader()
+        reader.feed_data(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nx")
+        reader.feed_eof()
+        return reader, writer
+
+    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+
+    async def run() -> None:
+        with pytest.raises(DownloadError, match="transfer failed"):
+            await HttpsTransport().get(
+                "https://api.github.com/repos/example",
+                limit=16,
+                deadline=asyncio.get_running_loop().time() + 5,
+                sink=lambda _: None,
+            )
+
+    asyncio.run(run())
+    if not writer.aborted or writer.closed or writer.waited:
+        pytest.fail("Truncated response did not abort")
