@@ -1,0 +1,45 @@
+{
+  "catalog_version": 1,
+  "channel": "stable",
+  "consumers": [
+    {
+      "catalog_client_version": null,
+      "decisions": [
+        {
+          "qualification": {
+            "report_sha256": "93c334b812a7237f232f56507defc822f621cf24b0cacf1347abff8b6fc7e6fa",
+            "scope": "Selected technically stopped persistent ordinary local stock CLI 0.173.0 work in V1 legacy, V2 legacy and V2 paginated modes on qualified Ubuntu 26.04 LTS x86_64. File-backed Guardian V3, specialized Guardian owner policy and actual rollback materialization/migration are outside this assessment."
+          },
+          "reason": null,
+          "record_sha256": "9f931a19081beff0a186dccc989ffd015b30dff899f7f73ab445a8d94077cf56",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "fcff6f6317b59220fa4a928b10c8f75cc706960d",
+              "ref": "refs/tags/rust-v0.173.0"
+            }
+          }
+        }
+      ],
+      "execution": {
+        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "native_inputs_sha256": "756bb3bf415730e4f6e53c1d8c2869877b88210a1eed5db6fcc1d27167fe535b",
+        "profile_sha256": "15397f1e32ff5630c872bb436b9bf3ec0edf53cb19150b2154c0e174a7bcf117"
+      },
+      "gc_source": {
+        "commit": "14b8a6a9e01d8e8415394edb424feaae855df8f1",
+        "ref": "refs/heads/main"
+      },
+      "manifest_sha256": "ad821da7a37b15c838bc3036b00bb49b56f2a56025fbc238baa04d2e17ece457",
+      "version": "0.8.0"
+    }
+  ],
+  "records": [
+    {
+      "sha256": "9f931a19081beff0a186dccc989ffd015b30dff899f7f73ab445a8d94077cf56",
+      "size": 8684
+    }
+  ],
+  "revision": 1
+}

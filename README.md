@@ -1,7 +1,6 @@
 # codex-session-gc
 
-[![Codex CLI version](https://img.shields.io/badge/dynamic/regex?url=https%3A%2F%2Fapi.github.com%2Frepos%2FYuriyKrasilnikov%2Fcodex-session-gc%2Freleases%2Flatest&search=%22label%22%5Cs%2A%3A%5Cs%2A%22Codex%20CLI%20%28%5B0-9%5D%5B0-9A-Za-z.%2B-%5D%2A%29&replace=%241&label=Codex%20CLI&color=blue)](docs/compatibility.md)
-[![Latest release](https://img.shields.io/github/v/release/YuriyKrasilnikov/codex-session-gc)](https://github.com/YuriyKrasilnikov/codex-session-gc/releases/latest)
+[![GC / Codex compatibility](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2FYuriyKrasilnikov.github.io%2Fcodex-session-gc%2Fcompatibility%2Fbadge.json&query=%24.message&label=GC%20%2F%20Codex&color=blue)](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
 [![Tested on Ubuntu 26.04 x86_64](https://img.shields.io/badge/tested-Ubuntu%2026.04%20x86__64-E95420)](docs/compatibility.md)
 [![Python CI](https://github.com/YuriyKrasilnikov/codex-session-gc/actions/workflows/python.yml/badge.svg?branch=main&event=push)](https://github.com/YuriyKrasilnikov/codex-session-gc/actions/workflows/python.yml?query=branch%3Amain+event%3Apush)
 
@@ -14,7 +13,23 @@ Explicit Guardian histories can also be selected. Their historical parent associ
 does not select or require deletion of the parent. Age is a caller-supplied filter,
 not a fixed retention policy.
 
-## What is new in 0.8.0
+## What is new in 0.9.0
+
+Explicit support commands check signed compatibility data, select an assessment
+for an installation, inspect the saved selection offline, or reset it to the
+bundled assessment. The paired badge shows the latest released GC and its newest
+exact supported Codex target; the compatibility page lists the full assessed set. The compatibility view separates a configured MCP command
+from the server actually responding on a connection. An assessment is advisory;
+it does not authorize cleanup or install a new GC release.
+
+The assessment covers selected stopped local stock Codex CLI 0.177.1 work on
+Ubuntu 26.04 LTS x86_64 with glibc 2.43 under the documented conditions. The
+cleanup profile admits the exact optional thread-history schema through
+migration 9 or 10. The separate derived turn metadata cache is outside cleanup:
+cached text, image paths and search metadata may remain. Keep original receipt
+consumers for older receipts. [Compatibility details](docs/compatibility.md)
+
+## What was new in 0.8.0
 
 `codex-session-gc --version` reports the version of the running GC package.
 MCP clients can read the same version in `serverInfo.version` and in the
@@ -115,17 +130,21 @@ its content scrolls in compact windows.
 
 ## Download and install
 
-The 0.8.0 installation workflow uses a matched Linux x86_64
-bundle and a standard-library installer. Obtain the published assets and independently
+The installation workflow uses a matched Linux x86_64 bundle and a
+standard-library installer. Obtain the published assets and independently
 verify their attestations before using them. Python 3.14 or newer, `uv` and a
 separately trusted GitHub CLI (`gh`) are prerequisites. The qualified deployment
-is Ubuntu 26.04 LTS, glibc 2.43;
-other environments require qualification. The native contract uses wire 7, the
-exact state schema through migration 64, thread history through migration 9,
-and the specified companion schemas.
+is Ubuntu 26.04 LTS, glibc 2.43; other environments require qualification.
+For version 0.9.0, the native contract uses wire 7, the exact state schema
+through migration 64, either exact thread-history schema through migration 9
+or 10, and the specified companion schemas. Earlier releases have their own
+[compatibility conditions](docs/compatibility.md).
 
-Obtain the full 40-character assembly source commit independently from a trusted
-release record. Use a trusted `gh` whose `attestation verify --help` includes
+Obtain the full 40-character assembly source commit for the selected release
+independently from a trusted release record. The commands below resolve Latest
+once and use that exact tag for the installer download and staging. Keep the
+same shell and variables for both command blocks. Use a trusted `gh` whose
+`attestation verify --help` includes
 `--repo`, `--signer-workflow`, `--source-digest`, `--source-ref`,
 `--predicate-type`, `--deny-self-hosted-runners` and `--format`. Verify the
 bootstrap before executing it; an unverified installer cannot verify itself:
@@ -134,10 +153,13 @@ bootstrap before executing it; an unverified installer cannot verify itself:
 set -eu
 mkdir codex-session-gc-download
 cd codex-session-gc-download
-curl --fail --location --output codex-session-gc-installer-0.8.0.pyz \
-  https://github.com/YuriyKrasilnikov/codex-session-gc/releases/download/v0.8.0/codex-session-gc-installer-0.8.0.pyz
+GC_RELEASE="$(gh release view --repo YuriyKrasilnikov/codex-session-gc --json tagName --jq .tagName)"
+printf '%s\n' "$GC_RELEASE" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'
+GC_INSTALLER="codex-session-gc-installer-${GC_RELEASE#v}.pyz"
+gh release download "$GC_RELEASE" --repo YuriyKrasilnikov/codex-session-gc \
+  --pattern "$GC_INSTALLER"
 GC_ASSEMBLY_COMMIT=FULL_40_CHARACTER_ASSEMBLY_COMMIT
-gh attestation verify codex-session-gc-installer-0.8.0.pyz \
+gh attestation verify "$GC_INSTALLER" \
   --repo YuriyKrasilnikov/codex-session-gc \
   --signer-workflow YuriyKrasilnikov/codex-session-gc/.github/workflows/artifacts.yml \
   --source-digest "$GC_ASSEMBLY_COMMIT" --source-ref refs/heads/main \
@@ -155,13 +177,13 @@ prints an installation ID; retain that exact ID for activation and recovery.
 Substitute your actual existing Codex home and receipt directory:
 
 ```sh
-python3.14 -I codex-session-gc-installer-0.8.0.pyz --release v0.8.0 \
+python3.14 -I "$GC_INSTALLER" --release "$GC_RELEASE" \
   --action stage --gh /absolute/path/to/gh --uv /absolute/path/to/uv \
   --python /absolute/path/to/python3.14
-python3.14 -I codex-session-gc-installer-0.8.0.pyz --action activate \
+python3.14 -I "$GC_INSTALLER" --action activate \
   --installation-id INSTALLATION_UUID --home /absolute/codex-home \
   --receipt-dir /absolute/receipt-directory
-python3.14 -I codex-session-gc-installer-0.8.0.pyz --action status \
+python3.14 -I "$GC_INSTALLER" --action status \
   --installation-id INSTALLATION_UUID
 ```
 
@@ -239,8 +261,8 @@ permission to delete; execution still requires native ownership and fresh checks
 The source-support claim is separate from these local observations. Producer
 identity supplied on the command line remains an unverified caller observation;
 an unknown running binary origin is not inferred from a version string.
-By default, doctor observes the bundled support record. Version 0.8.0 bundles
-the assessment for Codex CLI 0.173.0. To compare an explicitly imported record
+Doctor observes the installation's configured support selection. To compare an
+explicitly imported record
 against the current profile and helper, use the returned record and context
 digests:
 
@@ -587,9 +609,9 @@ writer guard does not independently certify their completion. Selected descripto
 remain open for the checks immediately before unlink. History bodies are not
 scanned or hashed.
 
-The 0.6.1 native contract uses wire 7 and the exact bundled state schema
-through migration 64, thread history through migration 9, and the companion
-schemas. Its bounded path supports plain JSONL and Zstandard, legacy and paginated history,
+The native contract uses wire 7 and the exact bundled state schema
+through migration 64, the qualified thread-history variants through migration
+9 or 10, and the companion schemas. Its bounded path supports plain JSONL and Zstandard, legacy and paginated history,
 and every observed pre/post-revert rollout belonging to a selected owner.
 Historical physical metadata may differ from the current SQL provider or role;
 the current header must agree with current SQL. Unsupported schema identities,
@@ -600,9 +622,8 @@ or be closed; selecting that parent never implicitly selects the Guardian. Exact
 selected-owner rows in `guardian_review_feedback` and `thread_read_receipts` are
 deleted for both ordinary and Guardian histories; unselected opaque rows remain
 untouched. Matched retained Guardians keep their existing physical writer guards.
-Stock observations for the wire-7 helper cover stopped local Codex CLI 0.173.0
-work in the named V1 and V2 history modes described in
-[the 0.8.0 compatibility contract](docs/compatibility.md#080-contract).
+See the [compatibility conditions](docs/compatibility.md#090-behavior) and the
+selected assessment for the producer and history modes exercised.
 The separate file-backed Guardian V3 board, custom internal controllers and
 arbitrary direct ephemeral-library access are outside the qualified scope.
 
@@ -626,8 +647,8 @@ The stdio server exposes `compatibility_status`, `query_catalogue`, `session_det
 Use the exact `mcp_argv` returned by activation when registering the server
 with `codex mcp add`. It binds the installed release, chosen home, receipt
 location, application directory and installation ID; registration changes the
-client configuration. `compatibility_status` uses bundled support when called
-without arguments. To compare an imported record, pass both `record_sha256` and
+client configuration. `compatibility_status` uses the configured support selection
+when called without arguments. To compare an imported record, pass both `record_sha256` and
 `context_sha256` to that tool. It reads within the startup installation scope;
 clients cannot choose a filesystem path or a different installation. Selecting
 another imported record takes effect on the next call without restarting.
