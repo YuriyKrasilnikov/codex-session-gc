@@ -18,10 +18,6 @@ ROOT = "11111111-1111-4111-8111-111111111111"
 CHILD = "22222222-2222-4222-8222-222222222222"
 OTHER = "33333333-3333-4333-8333-333333333333"
 STAMP = "2026-06-01T00:00:00Z"
-MIGRATIONS = """CREATE TABLE _sqlx_migrations (
-version BIGINT PRIMARY KEY, description TEXT NOT NULL,
-installed_on TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-success BOOLEAN NOT NULL, checksum BLOB NOT NULL, execution_time BIGINT NOT NULL)"""
 
 
 def make_home(home: Path) -> dict[str, Path]:
@@ -31,21 +27,20 @@ def make_home(home: Path) -> dict[str, Path]:
     contract = load_closed_work_contract()
     for database in contract.databases:
         with sqlite3.connect(home / database.kind.value) as connection:
-            for kind, name, _, sql in database.schema:
+            for kind, name, _, sql in database.variants[0].schema:
                 if kind == "table" and name != "sqlite_sequence" and sql:
                     connection.execute(sql)
-            for kind, _, _, sql in database.schema:
+            for kind, _, _, sql in database.variants[0].schema:
                 if kind != "table" and sql:
                     connection.execute(sql)
-            if database.migrations:
-                connection.execute(MIGRATIONS)
+            if database.variants[0].migrations:
                 connection.executemany(
                     "INSERT INTO _sqlx_migrations"
                     "(version,description,success,checksum,execution_time) "
                     "VALUES(?,'synthetic fixture',?,?,0)",
                     [
                         (version, success, checksum)
-                        for version, checksum, success in database.migrations
+                        for version, checksum, success in database.variants[0].migrations
                     ],
                 )
     paths = {}

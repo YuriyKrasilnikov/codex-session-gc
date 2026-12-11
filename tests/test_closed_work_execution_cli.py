@@ -20,7 +20,7 @@ from codex_session_gc.cli.mcp_server import CatalogueService
 from codex_session_gc.domain import GraphSnapshot, LastActivity, UtcCutoff
 from codex_session_gc.execution import closed_work_apply as apply_engine
 from codex_session_gc.execution import closed_work_operation as online
-from codex_session_gc.execution import process_identity
+from codex_session_gc.execution import process_identity, receipt_effects
 from codex_session_gc.execution.closed_work_profile import (
     ContractRefused,
     load_closed_work_contract,
@@ -1017,8 +1017,13 @@ def test_refused_before_first_request_agrees_across_saved_interfaces(
     profile["source_identity"] = options["helper"].source_identity
     options["helper"] = replace(
         options["helper"],
-        evidence=Payload(qualified.evidence.content_type, 1, json.dumps(profile).encode()),
+        evidence=Payload(
+            qualified.evidence.content_type,
+            qualified.evidence.version,
+            json.dumps(profile).encode(),
+        ),
     )
+    monkeypatch.setattr(receipt_effects, "load_closed_work_contract", lambda: options["helper"])
     argv.extend(["--closed-work", str(_id(3).value)])
 
     def refuse(*_args: object, **_kwargs: object) -> None:

@@ -10,7 +10,7 @@ import hashlib
 import os
 import ssl
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, NoReturn, Protocol
+from typing import TYPE_CHECKING, Literal, NoReturn, Protocol
 from urllib.parse import urljoin, urlsplit
 
 if TYPE_CHECKING:
@@ -28,11 +28,19 @@ _ALLOWED_HOSTS = frozenset(
         "github-releases.githubusercontent.com",
     }
 )
+_COMPATIBILITY_HOSTS = frozenset(
+    {"api.github.com", "yuriykrasilnikov.github.io", "raw.githubusercontent.com"}
+)
 _CHUNK = 65536
+_HTTP_NOT_FOUND = 404
 
 
 class DownloadError(Exception):
     """Release metadata or asset bytes could not be acquired safely."""
+
+
+class HttpNotFoundError(DownloadError):
+    """The requested HTTPS resource returned an actual 404 response."""
 
 
 class Transport(Protocol):
@@ -49,7 +57,9 @@ def _fail(message: str) -> NoReturn:
     raise DownloadError(message)
 
 
-def _target(url: str) -> tuple[str, str]:
+def _target(
+    url: str, *, purpose: Literal["installer", "compatibility"] = "installer"
+) -> tuple[str, str]:
     try:
         parsed = urlsplit(url)
         port = parsed.port
@@ -58,7 +68,8 @@ def _target(url: str) -> tuple[str, str]:
         raise DownloadError(message) from error
     if (
         parsed.scheme != "https"
-        or parsed.hostname not in _ALLOWED_HOSTS
+        or parsed.hostname
+        not in (_ALLOWED_HOSTS if purpose == "installer" else _COMPATIBILITY_HOSTS)
         or parsed.username is not None
         or parsed.password is not None
         or port not in (None, 443)
@@ -67,6 +78,16 @@ def _target(url: str) -> tuple[str, str]:
         or any(char in url for char in "\r\n")
     ):
         _fail("Release URL is outside the trusted HTTPS hosts.")
+    if purpose == "compatibility":
+        prefixes = {
+            "api.github.com": "/repos/YuriyKrasilnikov/codex-session-gc/actions/runs/",
+            "yuriykrasilnikov.github.io": "/codex-session-gc/compatibility/",
+            "raw.githubusercontent.com": "/YuriyKrasilnikov/codex-session-gc/",
+        }
+        if not parsed.path.startswith(prefixes[parsed.hostname]) or (
+            parsed.hostname != "api.github.com" and parsed.query
+        ):
+            _fail("Compatibility URL is outside the fixed project paths.")
     target = parsed.path + ("?" + parsed.query if parsed.query else "")
     try:
         target.encode("ascii")
@@ -166,7 +187,14 @@ async def _body(
 
 @dataclass(frozen=True, slots=True)
 class HttpsTransport:
-    """Direct TLS transport restricted to official GitHub release hosts."""
+    """Direct TLS transport restricted to the selected fixed purpose."""
+
+    purpose: Literal["installer", "compatibility"] = "installer"
+
+    def __post_init__(self) -> None:
+        """Reject unrecognized host policies."""
+        if self.purpose not in ("installer", "compatibility"):
+            _fail("Unknown HTTPS transport purpose.")
 
     async def get(
         self, url: str, *, limit: int, deadline: float, sink: Callable[[bytes], None]
@@ -189,7 +217,7 @@ class HttpsTransport:
     async def _follow(self, url: str, limit: int, sink: Callable[[bytes], None]) -> None:
         context = ssl.create_default_context()
         for _ in range(6):
-            host, target = _target(url)
+            host, target = _target(url, purpose=self.purpose)
             reader, writer = await asyncio.open_connection(
                 host,
                 443,
@@ -210,11 +238,16 @@ class HttpsTransport:
                 await writer.drain()
                 code, headers = await _headers(reader)
                 if code in (301, 302, 303, 307, 308):
+                    if self.purpose == "compatibility":
+                        _fail("Compatibility endpoints must not redirect.")
                     location = headers.get("location")
                     if location is None:
                         _fail("HTTPS redirect has no location.")
                     url = urljoin(url, location)
                     continue
+                if code == _HTTP_NOT_FOUND:
+                    msg = "HTTPS resource was not found."
+                    raise HttpNotFoundError(msg)
                 success = 200
                 if code != success:
                     _fail(f"HTTPS request returned status {code}.")
@@ -242,7 +275,13 @@ async def download_asset(
     deadline: float,
 ) -> None:
     """Write an absent 0600 file and check exact expected size and SHA-256."""
-    _target(url)
+    host = urlsplit(url).hostname
+    purpose: Literal["installer", "compatibility"] = (
+        "compatibility"
+        if host in {"yuriykrasilnikov.github.io", "raw.githubusercontent.com"}
+        else "installer"
+    )
+    _target(url, purpose=purpose)
     if not destination.is_absolute() or expected.size <= 0:
         _fail("Asset destination or size is invalid.")
     descriptor = os.open(

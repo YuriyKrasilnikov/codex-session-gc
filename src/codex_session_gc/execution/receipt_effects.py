@@ -6,22 +6,39 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
-from codex_session_gc.execution.closed_work_profile import CONTRACT_CONTENT_TYPE, _decode_contract
+from codex_session_gc.artifacts.bundle import parse_manifest
+from codex_session_gc.execution.closed_work_profile import (
+    CONTRACT_CONTENT_TYPE,
+    PROFILE_VERSION,
+    load_closed_work_contract,
+    reconciliation_contract,
+)
 from codex_session_gc.execution.closed_work_reconcile import FinalState
 from codex_session_gc.execution.closed_work_request import CONTENT_TYPE
 from codex_session_gc.execution.confirmed_declaration import Declaration, schema_version
 from codex_session_gc.execution.operation_status import lifecycle_settled, project_operation_status
 from codex_session_gc.execution.physical_manifest import decode_targets
+from codex_session_gc.installation.activation import (
+    ActivationError,
+    _read_manifest,
+    completed_installation,
+)
+from codex_session_gc.installation.transaction import InstallationError
 from codex_session_gc.recovery import TerminalKind
 
 REQUEST_VERSION = 7
 SHA256_HEX_LENGTH = 64
 
 if TYPE_CHECKING:
+    from uuid import UUID
+
     from codex_session_gc.execution.closed_work_request import QualifiedHelperContract
     from codex_session_gc.execution.physical_manifest import WireTarget
+    from codex_session_gc.installation.model import InstallLayout
+    from codex_session_gc.installation.read_budget import ReadBudget
     from codex_session_gc.recovery import AttemptStatus, Payload, UnitStatus
 
 
@@ -56,9 +73,10 @@ def _files(targets: tuple[WireTarget, ...]) -> dict[str, tuple[tuple[int, int], 
 def _context(attempt: AttemptStatus) -> tuple[dict[str, Any], QualifiedHelperContract]:
     start = attempt.start
     _require(
-        condition=start.profile.content_type == CONTRACT_CONTENT_TYPE and start.profile.version == 1
+        condition=start.profile.content_type == CONTRACT_CONTENT_TYPE
+        and start.profile.version == PROFILE_VERSION
     )
-    helper = _decode_contract(start.profile.data)
+    helper = reconciliation_contract(start.profile, load_closed_work_contract())
     _require(
         condition=start.evidence.content_type
         == "application/vnd.codex-session-gc.closed-work-apply+json"
@@ -309,8 +327,51 @@ def _native_paths(unit: UnitStatus, files: dict[str, tuple[tuple[int, int], int]
     return paths
 
 
-def project_receipt_effects(
-    attempt: AttemptStatus, *, outcome: TerminalKind | None = None
+def _verified_original_consumer(
+    attempt: AttemptStatus, installation: tuple[InstallLayout, UUID, ReadBudget]
+) -> str | None:
+    """Verify one caller-selected managed installation without searching receipt paths."""
+    layout, installation_id, budget = installation
+    try:
+        start = attempt.start
+        _require(
+            condition=start.evidence.content_type
+            == "application/vnd.codex-session-gc.closed-work-apply+json"
+            and start.evidence.version == 1
+            and start.process == start.evidence
+        )
+        evidence = _json(start.evidence)
+        if not isinstance(evidence, dict):
+            return None
+        with completed_installation(layout, installation_id, budget=budget) as completed:
+            root = completed.release
+            _require(condition=evidence.get("helper_path") == str(root / "codex-session-gc-native"))
+            raw = _read_manifest(root / "manifest.json", budget)
+            _require(condition=sha256(raw).hexdigest() == completed.binding.manifest_sha256)
+            manifest = parse_manifest(raw)
+            _require(
+                condition=manifest.raw.get("wheel_contract_sha256") == start.profile.digest.hex()
+                and manifest.files["codex-session-gc-native"].sha256
+                == evidence.get("helper_sha256")
+            )
+            return str(root / "venv/bin/codex-session-gc")
+    except (
+        ActivationError,
+        InstallationError,
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ):
+        return None
+
+
+def project_receipt_effects(  # noqa: C901
+    attempt: AttemptStatus,
+    *,
+    outcome: TerminalKind | None = None,
+    original_installation: tuple[InstallLayout, UUID, ReadBudget] | None = None,
 ) -> dict[str, Any]:
     """Summarize only effects attributed by valid, request-bound native evidence."""
     context = None
@@ -321,8 +382,20 @@ def project_receipt_effects(
     except KeyError, TypeError, ValueError, RecursionError:
         pass
     helper = context[1] if context is not None else None
+    original_required = (
+        attempt.start.profile.content_type == CONTRACT_CONTENT_TYPE
+        and attempt.start.profile.version == 1
+    )
+    original_launcher = (
+        _verified_original_consumer(attempt, original_installation)
+        if original_required and original_installation is not None
+        else None
+    )
     projected = [_unit(attempt, unit, helper, settled=settled) for unit in attempt.units]
     rows = [row for row, _, _ in projected]
+    if original_required:
+        for row in rows:
+            row["evidence_reason"] = "original_consumer_required"
     identities = [ids for _, ids, _ in projected]
     owners: dict[tuple[object, ...], int] = {}
     ambiguous: set[int] = set()
@@ -359,7 +432,9 @@ def project_receipt_effects(
         or not lifecycle_settled(attempt)
     )
     action = "inspect_receipt" if invalid else "reconcile" if unresolved else "none"
-    if not rows:
+    if original_required:
+        action = "original_consumer_required"
+    elif not rows:
         action = "inspect_receipt"
     return {
         "units": rows,
@@ -381,4 +456,8 @@ def project_receipt_effects(
         "reviewed_logical_bytes": _reviewed(attempt, context),
         "observed_at": datetime.now(UTC).isoformat(),
         "recommended_action": action,
+        "original_consumer": ("verified" if original_launcher else "unavailable_or_ambiguous")
+        if original_required
+        else None,
+        "original_consumer_launcher": original_launcher,
     }

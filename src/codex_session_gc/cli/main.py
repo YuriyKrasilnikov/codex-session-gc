@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import json
 import sys
+import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -23,8 +24,13 @@ from codex_session_gc.cli.console_display import attachment_plan_lines, clean, p
 from codex_session_gc.cli.console_tasks import preview_selection
 from codex_session_gc.cli.mcp_capability import McpCapability
 from codex_session_gc.cli.storage_display import run_storage, run_storage_diagnostics
+from codex_session_gc.cli.support import add_support_commands, run_support
 from codex_session_gc.compatibility.intake import SupportIntakeRequest, intake_support
-from codex_session_gc.compatibility.observation import ImportedSupport, observe_record
+from codex_session_gc.compatibility.observation import (
+    BundledSupport,
+    ImportedSupport,
+    observe_record,
+)
 from codex_session_gc.compatibility.record import ProducerObservation
 from codex_session_gc.compatibility.store import (
     SupportStoreError,
@@ -38,12 +44,13 @@ from codex_session_gc.execution.resource_policy import READ_BYTES, TIMEOUT_SECON
 from codex_session_gc.execution.timing import TimingObserver, observe
 from codex_session_gc.installation.__main__ import InstallerError
 from codex_session_gc.installation.__main__ import main as installer_main
-from codex_session_gc.installation.activation import ActivationError
+from codex_session_gc.installation.activation import ActivationError, resolve_support_context
 from codex_session_gc.installation.discovery import DiscoveryError
 from codex_session_gc.installation.download import DownloadError, HttpsTransport
 from codex_session_gc.installation.model import InstallLayout
 from codex_session_gc.installation.process import OwnedProcessError
 from codex_session_gc.installation.provenance import ProvenanceRefusalError, VerifierPreflightError
+from codex_session_gc.installation.read_budget import ReadBudget
 from codex_session_gc.installation.transaction import InstallationError
 
 if TYPE_CHECKING:
@@ -90,6 +97,7 @@ def _execution_arguments(parser: argparse.ArgumentParser) -> None:
 def _support_arguments(parser: argparse.ArgumentParser) -> None:
     """Require explicit installation and content identities for support records."""
     commands = parser.add_subparsers(dest="support_action", required=True)
+    add_support_commands(commands)
     for name in ("import", "show"):
         command = commands.add_parser(name)
         command.add_argument("--installation-id", type=UUID, required=True)
@@ -109,6 +117,8 @@ def _support_arguments(parser: argparse.ArgumentParser) -> None:
 
 def _support(arguments: argparse.Namespace) -> int:
     """Import explicitly or inspect a previously recorded verification offline."""
+    if arguments.support_action not in ("import", "show"):
+        return run_support(arguments)
     try:
         layout = InstallLayout(arguments.install_dir.expanduser().absolute())
         if arguments.support_action == "import":
@@ -189,6 +199,9 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     doctor.add_argument("--support-installation-id", type=UUID)
     doctor.add_argument("--support-record-sha256")
     doctor.add_argument("--support-context-sha256")
+    doctor.add_argument("--codex", type=Path)
+    doctor.add_argument("--mcp-name")
+    doctor.add_argument("--support-source", choices=("configured", "bundled"), default="configured")
     doctor.add_argument("--json", action="store_true")
     catalogue = commands.add_parser("catalogue", help="Summarize matching histories")
     catalogue_commands = catalogue.add_subparsers(dest="catalogue_action", required=True)
@@ -226,6 +239,10 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     ui = commands.add_parser("ui", help="Browse and select histories with Textual")
     ui.add_argument("--home", type=Path)
     ui.add_argument("--helper", type=Path)
+    ui.add_argument("--codex", type=Path)
+    ui.add_argument("--mcp-name")
+    ui.add_argument("--support-install-dir", type=Path)
+    ui.add_argument("--support-installation-id", type=UUID)
     ui_selection = ui.add_mutually_exclusive_group()
     ui_selection.add_argument("--cutoff", type=_parse_cutoff)
     ui_selection.add_argument("--rule", type=Path)
@@ -245,6 +262,8 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     mcp.add_argument("--receipt-dir", type=Path)
     mcp.add_argument("--support-install-dir", type=Path)
     mcp.add_argument("--support-installation-id", type=UUID)
+    mcp.add_argument("--codex", type=Path)
+    mcp.add_argument("--mcp-name")
     mcp.add_argument(
         "--read-only",
         action="store_const",
@@ -338,39 +357,54 @@ def _doctor(arguments: argparse.Namespace) -> int:
         producer = (
             ProducerObservation(*observed) if any(value is not None for value in observed) else None
         )
-        values = (
-            arguments.support_install_dir,
-            arguments.support_installation_id,
-            arguments.support_record_sha256,
-            arguments.support_context_sha256,
-        )
-        if any(value is not None for value in values) and any(value is None for value in values):
-            _parser().error("All four support selection options must be supplied together.")
+        context_pair = (arguments.support_install_dir, arguments.support_installation_id)
+        digests = (arguments.support_record_sha256, arguments.support_context_sha256)
+        if (context_pair[0] is None) != (context_pair[1] is None):
+            _parser().error("Both support installation options are required together.")
+        if (digests[0] is None) != (digests[1] is None):
+            _parser().error("Both exact support digests are required together.")
+        if digests[0] is not None and context_pair[0] is None:
+            _parser().error("Exact support digests require an installation scope.")
+        if arguments.support_source == "bundled" and digests[0] is not None:
+            _parser().error("--support-source bundled conflicts with exact support identities.")
         home = arguments.home.expanduser().absolute()
         helper = arguments.helper.expanduser().absolute() if arguments.helper is not None else None
-        if arguments.support_install_dir is None:
-            doctor_report = diagnostics.inspect_compatibility(
-                home,
-                helper,
-                maximum_read_bytes=arguments.max_read_bytes,
-                timeout_seconds=arguments.timeout_seconds,
-                producer=producer,
+        explicit = (
+            None
+            if context_pair[0] is None
+            else (InstallLayout(context_pair[0].expanduser().absolute()), context_pair[1])
+        )
+        context = resolve_support_context(
+            explicit,
+            ReadBudget(arguments.max_read_bytes, time.monotonic() + arguments.timeout_seconds),
+        )
+        selection = (
+            BundledSupport()
+            if arguments.support_source == "bundled"
+            else ImportedSupport(explicit[0], explicit[1], digests[0], digests[1])
+            if digests[0] is not None and explicit is not None
+            else None
+        )
+        request = diagnostics.StatusRequest(
+            home,
+            helper,
+            selection,
+            diagnostics.DiagnosticOptions(
+                arguments.max_read_bytes, arguments.timeout_seconds, producer
+            ),
+            codex=arguments.codex,
+            mcp_name=arguments.mcp_name,
+            selection_source="explicit_bundled"
+            if isinstance(selection, BundledSupport)
+            else ("imported" if isinstance(selection, ImportedSupport) else "absent_bundled"),
+            support_context=context.context,
+            context_state=context.status,
+        )
+        doctor_report = asyncio.run(
+            diagnostics.observe_runtime_status(
+                request, diagnostics.RuntimeContext("cli"), lambda: False
             )
-        else:
-            selection = ImportedSupport(
-                InstallLayout(arguments.support_install_dir.expanduser().absolute()),
-                arguments.support_installation_id,
-                arguments.support_record_sha256,
-                arguments.support_context_sha256,
-            )
-            doctor_report = diagnostics.inspect_selected_compatibility(
-                home,
-                helper,
-                selection,
-                options=diagnostics.DiagnosticOptions(
-                    arguments.max_read_bytes, arguments.timeout_seconds, producer
-                ),
-            )
+        )
     except ValueError as error:
         _parser().error(str(error))
     output = (
@@ -403,7 +437,12 @@ def _mcp(arguments: argparse.Namespace) -> int:
     )
     if scope is None:
         return mcp_server.run(
-            home, arguments.helper, arguments.receipt_dir, capability=arguments.capability
+            home,
+            arguments.helper,
+            arguments.receipt_dir,
+            capability=arguments.capability,
+            codex=arguments.codex,
+            mcp_name=arguments.mcp_name,
         )
     return mcp_server.run(
         home,
@@ -411,6 +450,8 @@ def _mcp(arguments: argparse.Namespace) -> int:
         arguments.receipt_dir,
         capability=arguments.capability,
         support_scope=scope,
+        codex=arguments.codex,
+        mcp_name=arguments.mcp_name,
     )
 
 
@@ -529,6 +570,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments.command in handlers:
         return handlers[arguments.command](arguments)
     if arguments.command == "ui":
+        if (arguments.support_install_dir is None) != (arguments.support_installation_id is None):
+            parser.error("Both support installation options are required together.")
         from codex_session_gc.cli import textual_console  # noqa: PLC0415
 
         return textual_console.run(arguments)

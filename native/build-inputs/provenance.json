@@ -2,129 +2,124 @@
   "archive_sha256": "79c8ea8547e1dd9969f63ef6b76a4fb0d1a024ef36c0c627fbcd2ffb658d9312",
   "archive_url": "https://codeload.github.com/openai/codex/tar.gz/092d3acd6bec3e3a14bdc7e7a2810ab628ab759d",
   "build_qualification": {
-    "build_observations_sha256": "39f77c56632ff35b71aea7ed5ee1e6e28de782e842873b63a15ba4b3c6e71ab5",
-    "contract_sha256": "15397f1e32ff5630c872bb436b9bf3ec0edf53cb19150b2154c0e174a7bcf117",
+    "build_observations_sha256": "d7181c2877d355d321f21c641c24ec299bf8b57ef5da77dbfeffcd63dcb4da21",
+    "contract_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b",
     "dynamic_libraries": [
       "libgcc_s.so.1",
       "libm.so.6",
       "libc.so.6",
       "ld-linux-x86-64.so.2"
     ],
-    "fixture_helper_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-    "helper_bytes": 83838544,
-    "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+    "fixture_helper_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+    "helper_bytes": 83850200,
+    "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
     "native_candidate": {
-      "summary_sha256": "82a0ca010e19e17356e614338b382a30f42a7db29a91eba56aa189c0bff693d5",
-      "transport": {
-        "asset_id": 776220955,
-        "bytes": 16091872,
-        "sha256": "b05a05ea78f3d5953d2e85dadc9deff1dc1e3b427652768ce8fb33668aae594c"
-      }
+      "summary_sha256": "94877367a738fb1cca53cde8325ff219c8aa1ab4ef40510f544010a605dd00d0"
     },
     "partitions": [
       {
         "cases": 70,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "batch-full",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "fe44965f8761474e4f05168075a9e80e27bc96e68ddcae8c6662d16f02ee4531",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "bd8597dd9930a83341178be5670786959f21fccfeb442d979056681087fdbf1f",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/closed_work_batch.py",
-        "test_source_sha256": "a6df76aa2da7ba2f3360911b50a0e0c17da69e86e58239baaf67e9d2451f0ab7"
+        "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
       },
       {
-        "cases": 65,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "cases": 69,
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "current",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "e340e689794e0cb2b212c1ed6c9b5b0ab11c23bff004211793fe9f45f04da771",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "05f8c8f9fc3fb83bc15e99aae4980d4b47992b60a21ca4801d53b575e090cdb3",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/current_contract.py",
-        "test_source_sha256": "b6b0acf20cf3ee07e86bfb8bbbc3fdbead83924ed32a55096f9c6203412cf1e1"
+        "test_source_sha256": "d5def1d11121a23f3f4d4ecf0293755382633760cfcd98e1fd8165e1fd66e605"
       },
       {
         "cases": 24,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "physical",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "4c32a5a2e3eb8131c933758abf85cefc5ef060bd8b6a7efcd1552e561097c1fb",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "144941f84ed73e1ec7f76029c9f7ba19710e3e14605bcc7604e852b6e7c0898e",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/physical_rollouts.py",
         "test_source_sha256": "b69917f4c114082b2d4d4efce260af9ee5b9137968be71589cbe4362ec2ae662"
       },
       {
         "cases": 22,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "direct",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "c1958f334996bb6c34baf1bfa8a629a79e0117df02523b0723a5a06cb9704233",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "179a2bd20500c5f6fc253a02d21376421d883f48045dfdc2996535b6129dd9d5",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/direct_closed_work.py",
         "test_source_sha256": "4556ac76aeacb92f8bef45f473aae99091ee9533449b8e44d15b5e0ac8141a43"
       },
       {
         "cases": 13,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "attached",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
         "result_sha256": "3ba457e5af13bb531f8396b34d1b8ce63d9dff3415e398f00cefe056838bf991",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/attached_cleanup.py",
         "test_source_sha256": "2028b111ac522ac0f6baa5764f023a6ce41920a5bbb01f88939e358eb4df614f"
       },
       {
         "cases": 20,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "guardian",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "bfc48c8308512bf6ad43d13396251091a9fbf96430dfe7df42668edd55bf4047",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "6329f76f01a794bbcfd4062e5a54fdf8b8745f2c137b875e82e28081fce0ed8e",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/guardian_closed_work.py",
         "test_source_sha256": "c8b36f0e1141e8e8094c464f081232a6a4f7dc15ca1bc4a3bf3ccd0b94dd50de"
       },
       {
         "cases": 12,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "session_model_ids",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "375261f09cf49043351ce6054ce926a6f26b5a3590c2b4274e8ce880b6a435e4",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "8e9e22679612362ca39395c8027e8f9cfdd103a2e1c3f71d691e0e34afd7b84a",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/session_model_ids.py",
         "test_source_sha256": "a84d48ecfbd9f50895a4bc9237fddf3b7c9d02bf195c62f398a55ead332ebf6a"
       },
       {
         "cases": 28,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "supplemental",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "e94c026aaf4abd0b8c85d90ce4bcd7973a8a1aed032bdc5d649fead81041e36d",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "52165171ac8070347126423c69a2ecb019be9ee018d20f0cc8b9a8ca3c043f33",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/supplemental_state.py",
         "test_source_sha256": "82202257d7f777f4a5020e4e4d490bf3e56b43b00c91de2f6caf270998882333"
       },
       {
-        "cases": 4,
-        "helper_sha256": "8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273",
+        "cases": 1,
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
         "kind": "keep",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "dcce3e71b50ec4a37806fb5490ac505401de9089fe1207c61dae996806ff6d5c",
-        "scope": "Disposable matched native fixtures; Guardian preparation uses the same qualified schema/wire definition.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "c00b4d9e680441c0a2654e3fcb45d722a93e13f5ef9d6c7c5dfd5859ccf1330f",
+        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
         "test_source": "native/helper/tests/keep.py",
         "test_source_sha256": "25603117ed474f1670d60aeb38de33cafa4c3d5eb42cce8309a7a5d80318e9ce"
       },
       {
         "cases": 11,
-        "helper_sha256": "f4602bd7aceacc65ce572c626ee3991a18b87f479754238d0e9f2fc22e39adf7",
+        "helper_sha256": "97c123f29a39374c2d016c988d11c1fef23892aa40ba3cf5db7b762ce049ee0e",
         "kind": "hook",
-        "producer_fixture_sha256": "8c710ea5752eb87be3a02449a00280d4e0e8f975406c93daf18f11a712bc1db6",
-        "result_sha256": "e78bc133471e86d71e1452ec24b3fcc88f03102d4b459f78e36bd8c377fd7b74",
-        "scope": "Separate fixture-feature helper fault-injection cases. This executable is excluded from delivery.",
+        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "result_sha256": "1a069c84f0b1f5c9f6b099d90439385f83c8405c1530eb0715f90336c71c9e90",
+        "scope": "Fault injection through the separately built fixture-feature helper, excluded from delivery.",
         "test_source": "native/helper/tests/closed_work_batch.py",
-        "test_source_sha256": "a6df76aa2da7ba2f3360911b50a0e0c17da69e86e58239baaf67e9d2451f0ab7"
+        "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
       }
     ],
-    "qualification_boundary": "Wire 7 and storage-wide Keep on disposable local filesystem fixtures with the exact helper and fixture producer. Stock live lifecycle remains separately attributed.",
-    "qualification_identity": "e80bb767bd6d4c67eb1b15d9595b1d8486a0d42b6e46dd9dbbe7656947fac362"
+    "qualification_boundary": "Wire 7 and exact local history schema variants 9 and 10 on the matched disposable native fixtures. Stock producer behavior is evaluated separately.",
+    "qualification_identity": "8f857fefee4fbd54fbfe05fa8cd08c23836b5f72b8ad07db32234a9f738b950f"
   },
   "commit": "092d3acd6bec3e3a14bdc7e7a2810ab628ab759d",
   "compatibility_backports": [
@@ -206,6 +201,22 @@
         }
       ],
       "source_ref": "rust-v0.171.0"
+    },
+    {
+      "patches": [
+        "history-schema-0177.patch"
+      ],
+      "repository": "https://github.com/openai/codex",
+      "scope": "Exact history migration 10 and independent admission of the unchanged history 9 storage contract.",
+      "source_commit": "bc9a4ef2a0554de1e1f8f31733098cf4879efcab",
+      "source_files": [
+        {
+          "bytes": 57,
+          "path": "codex-rs/state/thread_history_migrations/0010_thread_turn_client_id.sql",
+          "sha256": "9c1e87e6fc78b19d9ccf076029a5c2231afe60e64f290de27fe6c4d54e433a8e"
+        }
+      ],
+      "source_ref": "rust-v0.177.0"
     }
   ],
   "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13); Cargo 1.99.1 (5f94df478 2026-08-27); Edition 2024",
@@ -269,19 +280,24 @@
           "sha256": "c77f6aa8d0ea716070c38d367f90dbab97e710d82596955755c1e0601097b3be"
         },
         {
-          "bytes": 2156,
+          "bytes": 5064,
           "path": "native/patches/existing-cleanup-pool-tests.patch",
-          "sha256": "0bb80ce7341180b50d938b2fd06e75604c0ae99adb15fc3c6d95d20959e9dedd"
+          "sha256": "3aba4c9306607ba973c735f10e883733ce36e39a5eacf30bf193af397baf5b1f"
         },
         {
-          "bytes": 4276,
+          "bytes": 5341,
           "path": "native/patches/existing-cleanup-pool.patch",
-          "sha256": "3d944025ce7d600d204efeb27a796a4e1d36ba75c831fc3a979bb6c19e820d5f"
+          "sha256": "d9aa93b8e44eeba31b73d0475d117c0dd6e403fa57e09d900230ad33b82ca58a"
         },
         {
           "bytes": 2173,
           "path": "native/patches/existing-cleanup-store.patch",
           "sha256": "0916a6d940207c1703c6372b3bbe9b87686ecfa1f37bdcd25d8af018c68e9cec"
+        },
+        {
+          "bytes": 164,
+          "path": "native/patches/history-schema-0177.patch",
+          "sha256": "cd1156a66000839715c7f3a64bbc146e6f304fee1ef5d722a980612e3e8f19ab"
         },
         {
           "bytes": 540,
@@ -314,9 +330,9 @@
           "sha256": "ab4f1f363d1af6e4ee1f163abb921510c796d4b4e80355fda72902cf8cef30c5"
         },
         {
-          "bytes": 3077,
+          "bytes": 4162,
           "path": "native/patches/transaction-owned-board-delete.patch",
-          "sha256": "d88a708ff3799ecbd526f01fe045fc318039a057c0e1ee6107e58e9eb73a618e"
+          "sha256": "ecb2d300c55286bb0cc403812c8d6304e04bcb1c2071795c5c0e4839813743be"
         },
         {
           "bytes": 1443,
@@ -360,7 +376,7 @@
         }
       ]
     },
-    "manifest_sha256": "756bb3bf415730e4f6e53c1d8c2869877b88210a1eed5db6fcc1d27167fe535b"
+    "manifest_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde"
   },
   "historical_build_qualifications": [
     {

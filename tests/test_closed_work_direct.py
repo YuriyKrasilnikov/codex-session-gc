@@ -70,13 +70,15 @@ def test_unrelated_database_payload_neither_copied_nor_scanned(
         schema = tuple(
             connection.execute(
                 "SELECT type,name,tbl_name,sql FROM sqlite_schema "
-                "WHERE name NOT LIKE 'sqlite_%' AND name!='_sqlx_migrations' ORDER BY type,name"
+                "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
             )
         )
     helper = replace(
         helper,
         databases=tuple(
-            replace(item, schema=schema) if item.kind is collector.DatabaseKind.LOGS else item
+            replace(item, variants=(replace(item.variants[0], schema=schema),))
+            if item.kind is collector.DatabaseKind.LOGS
+            else item
             for item in helper.databases
         ),
     )

@@ -1,6 +1,6 @@
 --- a/codex-rs/state/src/sqlite.rs
 +++ b/codex-rs/state/src/sqlite.rs
-@@ -446,6 +446,92 @@
+@@ -446,6 +446,118 @@
          Ok(pool)
      }
  
@@ -64,27 +64,53 @@
 +            DbKind::Queue => &crate::migrations::QUEUE_MIGRATOR,
 +            DbKind::ThreadHistory => &crate::migrations::THREAD_HISTORY_MIGRATOR,
 +        };
-+        let reference = SqlitePoolOptions::new()
-+            .max_connections(1)
-+            .connect("sqlite::memory:")
-+            .await?;
-+        migrator.run(&reference).await?;
-+        let schema_sql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND name != '_sqlx_migrations' ORDER BY type, name";
-+        let expected: Vec<(String, String, String, Option<String>)> =
-+            sqlx::query_as(schema_sql).fetch_all(&reference).await?;
++        let schema_sql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name";
++        let versions_sql =
++            "SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version";
 +        let observed: Vec<(String, String, String, Option<String>)> = sqlx::query_as(schema_sql)
 +            .fetch_all(&mut *connection)
 +            .await?;
-+        let versions_sql =
-+            "SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version";
-+        let expected_versions: Vec<(i64, Vec<u8>, i64)> =
-+            sqlx::query_as(versions_sql).fetch_all(&reference).await?;
 +        let observed_versions: Vec<(i64, Vec<u8>, i64)> = sqlx::query_as(versions_sql)
 +            .fetch_all(&mut *connection)
 +            .await?;
-+        reference.close().await;
++        let endpoints: &[Option<i64>] = if matches!(spec.kind, DbKind::ThreadHistory) {
++            &[Some(9), Some(10)]
++        } else {
++            &[None]
++        };
++        let mut matched = false;
++        for endpoint in endpoints {
++            let reference_migrator = sqlx::migrate::Migrator {
++                migrations: std::borrow::Cow::Owned(
++                    migrator
++                        .migrations
++                        .iter()
++                        .filter(|migration| {
++                            endpoint.is_none_or(|version| migration.version <= version)
++                        })
++                        .cloned()
++                        .collect(),
++                ),
++                ignore_missing: migrator.ignore_missing,
++                locking: migrator.locking,
++                no_tx: migrator.no_tx,
++                table_name: migrator.table_name.clone(),
++                create_schemas: migrator.create_schemas.clone(),
++            };
++            let reference = SqlitePoolOptions::new()
++                .max_connections(1)
++                .connect("sqlite::memory:")
++                .await?;
++            reference_migrator.run(&reference).await?;
++            let expected: Vec<(String, String, String, Option<String>)> =
++                sqlx::query_as(schema_sql).fetch_all(&reference).await?;
++            let expected_versions: Vec<(i64, Vec<u8>, i64)> =
++                sqlx::query_as(versions_sql).fetch_all(&reference).await?;
++            reference.close().await;
++            matched |= observed == expected && observed_versions == expected_versions;
++        }
 +        anyhow::ensure!(
-+            observed == expected && observed_versions == expected_versions,
++            matched,
 +            "native database schema is not qualified for bounded cleanup"
 +        );
 +        Ok(())

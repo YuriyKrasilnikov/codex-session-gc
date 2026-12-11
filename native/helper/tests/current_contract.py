@@ -137,6 +137,65 @@ def commit_unknown_case():
         return dict(case="real-commit-unknown", outcome=result, native_binary_sha256=s.NATIVE_DIGEST)
 
 
+def history_variant_case(version):
+    """Both complete reference endpoints admit the same bounded operation."""
+    with tempfile.TemporaryDirectory(prefix="gc-current-history-") as temporary:
+        manifest, unrelated, request, aid, uid, payload = b.prepare(
+            pathlib.Path(temporary), history_version=version)
+        home = pathlib.Path(manifest["home"])
+        if version == 10:
+            with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+                db.execute("UPDATE thread_turns SET client_turn_id=? WHERE thread_id=?",
+                           ("retained-client", unrelated["id"]))
+        b.refresh(request)
+        retained = s.owner_snapshot(request, unrelated["id"])
+        result = s.dispatch(request, aid, uid, payload)
+        assert result["status"] == "confirmed", result
+        assert s.owner_snapshot(request, unrelated["id"]) == retained
+        with s.connection(home / "thread_history_1.sqlite") as db:
+            assert db.execute("SELECT MAX(version) FROM _sqlx_migrations").fetchone()[0] == version
+            if version == 10:
+                assert db.execute("SELECT client_turn_id FROM thread_turns WHERE thread_id=?",
+                                  (unrelated["id"],)).fetchone() == ("retained-client",)
+        return dict(case=f"history-{version}", outcome=result,
+                    native_binary_sha256=s.NATIVE_DIGEST)
+
+
+def history_upgrade_case(*, add_selected_row):
+    """Migration after preparation preserves bounds only when selected rows are unchanged."""
+    with tempfile.TemporaryDirectory(prefix="gc-current-history-upgrade-") as temporary:
+        directory = pathlib.Path(temporary)
+        reference = directory / "reference"
+        made = b.native("create-batch", reference)
+        assert made.returncode == 0, made.stderr
+        with s.connection(reference / "thread_history_1.sqlite") as db:
+            migration = db.execute("SELECT * FROM _sqlx_migrations WHERE version=10").fetchone()
+            assert migration is not None
+        manifest, unrelated, request, aid, uid, payload = b.prepare(directory, history_version=9)
+        home = pathlib.Path(manifest["home"])
+        b.refresh(request)
+        with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+            db.execute("ALTER TABLE thread_turns ADD COLUMN client_turn_id TEXT")
+            db.execute("INSERT INTO _sqlx_migrations VALUES(?,?,?,?,?,?)", migration)
+            if add_selected_row:
+                db.execute(
+                    "INSERT INTO thread_turns(thread_id,turn_id,rollout_ordinal,status,client_turn_id) "
+                    "VALUES(?,?,?,? ,?)", (manifest["main"], "late-turn", 99, "completed", "late"))
+        before_sql, before_files = s.sql_snapshot(request), s.history_snapshot(home)
+        retained = s.owner_snapshot(request, unrelated["id"])
+        result = s.dispatch(request, aid, uid, payload)
+        if add_selected_row:
+            assert result["status"] == "refused", result
+            assert result["removed_rollouts"] == result["committed_databases"] == []
+            assert s.sql_snapshot(request) == before_sql
+            assert s.history_snapshot(home) == before_files
+        else:
+            assert result["status"] == "confirmed", result
+            assert s.owner_snapshot(request, unrelated["id"]) == retained
+        return dict(case="history-upgrade-added-row" if add_selected_row else "history-upgrade",
+                    outcome=result, native_binary_sha256=s.NATIVE_DIGEST)
+
+
 def replay_case():
     with tempfile.TemporaryDirectory(prefix="gc-current-replay-") as temporary:
         manifest, unrelated, request, aid, uid, payload = b.prepare(pathlib.Path(temporary))
@@ -160,7 +219,10 @@ def replay_case():
 
 
 if __name__ == "__main__":
-    results = malformed_cases() + [replay_case(), commit_unknown_case()]
+    results = malformed_cases() + [replay_case(), commit_unknown_case(),
+                                  history_variant_case(9), history_variant_case(10),
+                                  history_upgrade_case(add_selected_row=False),
+                                  history_upgrade_case(add_selected_row=True)]
     for result in results:
         print(json.dumps(result), flush=True)
     for name in ("wire1", "wire2", "wire3", "wire4", "wire5", "wire6", "wire8", "unknown-request-field",

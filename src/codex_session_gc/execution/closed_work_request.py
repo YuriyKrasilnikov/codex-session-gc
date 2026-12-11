@@ -92,17 +92,14 @@ _MIGRATION_COLUMNS = 3
 
 
 @dataclass(frozen=True, slots=True)
-class DatabaseContract:
-    """Exact DDL and migration identities supplied by accepted build evidence."""
+class DatabaseVariant:
+    """One complete qualified DDL and migration signature."""
 
-    kind: DatabaseKind
     schema: tuple[SchemaRow, ...]
     migrations: tuple[MigrationRow, ...]
 
     def __post_init__(self) -> None:
         """Require immutable native schema and migration tuples."""
-        if type(self.kind) is not DatabaseKind:
-            raise TypeError("Database kinds must be typed native identifiers.")
         if type(self.schema) is not tuple or type(self.migrations) is not tuple:
             raise TypeError("Schema descriptors must be immutable tuples.")
         for row in self.schema:
@@ -122,7 +119,28 @@ class DatabaseContract:
                 or type(migration[2]) is not bool
             ):
                 raise TypeError("Migration identities require integer, bytes and bool tuples.")
-        if self.kind is DatabaseKind.BOARD and self.migrations:
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseContract:
+    """Finite complete signatures for one native database kind."""
+
+    kind: DatabaseKind
+    variants: tuple[DatabaseVariant, ...]
+
+    def __post_init__(self) -> None:
+        """Require the finite namespace and distinct complete variants."""
+        if type(self.kind) is not DatabaseKind:
+            raise TypeError("Database kinds must be typed native identifiers.")
+        expected = 2 if self.kind is DatabaseKind.HISTORY else 1
+        if (
+            type(self.variants) is not tuple
+            or len(self.variants) != expected
+            or any(type(item) is not DatabaseVariant for item in self.variants)
+            or len(set(self.variants)) != expected
+        ):
+            raise ValueError("Database variants must be distinct complete signatures.")
+        if self.kind is DatabaseKind.BOARD and self.variants[0].migrations:
             raise ValueError("The native board has no framework migrations.")
 
 
@@ -464,18 +482,14 @@ def prepare_request(  # noqa: C901, PLR0912, PLR0915
 
 def validate_database_schema(connection: sqlite3.Connection, contract: DatabaseContract) -> None:
     """Compare exact DDL and migration identities on a caller-owned connection."""
-    exception = "" if contract.kind is DatabaseKind.BOARD else " AND name!='_sqlx_migrations'"
     rows = tuple(
         connection.execute(
-            "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'"
-            + exception
-            + " ORDER BY type,name"
+            "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+            "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
         )
     )
-    if rows != contract.schema:
-        raise PreparationRefused("The database schema is outside the qualified contract.")
+    migration_rows: list[MigrationRow] = []
     if contract.kind is not DatabaseKind.BOARD:
-        migration_rows: list[MigrationRow] = []
         for version, checksum, success in connection.execute(
             "SELECT version,checksum,success FROM _sqlx_migrations ORDER BY version"
         ):
@@ -486,8 +500,8 @@ def validate_database_schema(connection: sqlite3.Connection, contract: DatabaseC
             if type(checksum) is not bytes:
                 raise PreparationRefused("Migration checksums must be SQLite BLOB values.")
             migration_rows.append((version, checksum, bool(success)))
-        if tuple(migration_rows) != contract.migrations:
-            raise PreparationRefused("The migration identities are unqualified.")
+    if DatabaseVariant(rows, tuple(migration_rows)) not in contract.variants:
+        raise PreparationRefused("The database schema and migration signature is unqualified.")
 
 
 def _bound(

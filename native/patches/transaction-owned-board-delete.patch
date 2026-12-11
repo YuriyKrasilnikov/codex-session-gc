@@ -58,7 +58,7 @@
 +            .execute(&reference)
 +            .await
 +            .map_err(storage_error)?;
-+        let query = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name";
++        let query = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name";
 +        let expected: Vec<(String, String, String, Option<String>)> = sqlx::query_as(query)
 +            .fetch_all(&reference)
 +            .await
@@ -76,3 +76,38 @@
          Ok(())
      }
  
+--- a/codex-rs/ext/agent-message-board/src/local/lifecycle.rs
++++ b/codex-rs/ext/agent-message-board/src/local/lifecycle.rs
+@@ -154,3 +154,32 @@
+         Ok(tx)
+     }
+ }
++
++#[cfg(test)]
++mod cleanup_schema_tests {
++    use super::*;
++
++    #[tokio::test]
++    async fn rejects_unexpected_sqlite_prefixed_table() -> std::result::Result<(), sqlx::Error> {
++        let pool = sqlx::sqlite::SqlitePoolOptions::new()
++            .max_connections(1)
++            .connect("sqlite::memory:")
++            .await?;
++        sqlx::raw_sql(SCHEMA).execute(&pool).await?;
++        let mut connection = pool.acquire().await?;
++        assert!(
++            LocalAgentMessageBoard::validate_cleanup_schema(&mut connection)
++                .await
++                .is_ok()
++        );
++        sqlx::query("CREATE TABLE sqliteXhidden(value TEXT)")
++            .execute(&mut *connection)
++            .await?;
++        assert!(
++            LocalAgentMessageBoard::validate_cleanup_schema(&mut connection)
++                .await
++                .is_err()
++        );
++        Ok(())
++    }
++}
