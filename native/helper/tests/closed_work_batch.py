@@ -1,4 +1,4 @@
-"""Isolated wire-7/state-64/history-9 closed-work effects through native storage and journal APIs."""
+"""Isolated wire-7/state-64/history-9-and-10 closed-work effects through native storage and journal APIs."""
 
 import concurrent.futures
 import fcntl
@@ -54,6 +54,8 @@ def bounds(home, selected, root, history_ids=None):
     marks = ",".join("?" for _ in values)
     result = []
     for path in sorted(home.glob("*.sqlite")):
+        if path.name == "turn_metadata_1.sqlite":
+            continue
         with s.connection(path) as db:
             names = {
                 row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
@@ -213,10 +215,10 @@ def upgrade(home):
         assert latest == 64, latest
     with s.connection(home / "thread_history_1.sqlite") as db:
         latest = db.execute("SELECT MAX(version) FROM _sqlx_migrations").fetchone()[0]
-        assert latest == 9, latest
+        assert latest == 10, latest
 
 
-def prepare(directory, schema_version=64):
+def prepare(directory, schema_version=64, history_version=10):
     home = directory / "home"
     made = native("create-batch", home)
     assert made.returncode == 0, made.stderr
@@ -225,6 +227,11 @@ def prepare(directory, schema_version=64):
     member = native("add-member", home)
     assert member.returncode == 0, member.stderr
     unrelated = json.loads(member.stdout)
+    assert history_version in (9, 10), history_version
+    if history_version == 9:
+        with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+            db.execute("ALTER TABLE thread_turns DROP COLUMN client_turn_id")
+            db.execute("DELETE FROM _sqlx_migrations WHERE version=10")
     with s.sqlite_context(home / "state_5.sqlite") as db:
         db.execute(
             "INSERT INTO thread_spawn_edges(parent_thread_id,child_thread_id,status) VALUES(?,?,'closed')",
