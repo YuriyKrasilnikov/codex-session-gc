@@ -4,12 +4,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
 import re
 import stat
 import tempfile
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Self
 
@@ -26,6 +28,9 @@ if TYPE_CHECKING:
 
 REPOSITORY = "YuriyKrasilnikov/codex-session-gc"
 SIGNER_WORKFLOW = f"{REPOSITORY}/.github/workflows/artifacts.yml"
+CATALOG_SIGNER_WORKFLOW = f"{REPOSITORY}/.github/workflows/compatibility.yml"
+SOURCE_REPOSITORY_ID = "1432041493"
+SOURCE_OWNER_ID = "30294585"
 PREDICATE_TYPE = "https://slsa.dev/provenance/v1"
 VERIFIER_OUTPUT_LIMIT = 1024 * 1024
 _TIMEOUT = 120.0
@@ -67,7 +72,9 @@ class VerifierPreflightError(Exception):
     """The separately trusted verifier cannot satisfy the required policy."""
 
 
-async def preflight_gh(gh: Path, directory: Path, limits: ProcessLimits) -> None:
+async def preflight_gh(
+    gh: Path, directory: Path, limits: ProcessLimits, *, require_bundle: bool = False
+) -> None:
     """Check the verifier's required policy options before acquiring an artifact."""
     if (
         type(limits.seconds) not in (int, float)
@@ -95,9 +102,11 @@ async def preflight_gh(gh: Path, directory: Path, limits: ProcessLimits) -> None
         message = "Trusted gh cannot provide the required attestation verifier."
         raise VerifierPreflightError(message) from error
     text = output.decode("utf-8", errors="replace")
+    options = [option.value for option in VerificationOption]
+    if require_bundle:
+        options.append("--bundle")
     if any(
-        re.search(rf"(?<![\w-]){re.escape(option.value)}(?![\w-])", text) is None
-        for option in VerificationOption
+        re.search(rf"(?<![\w-]){re.escape(option)}(?![\w-])", text) is None for option in options
     ):
         message = "Trusted gh lacks required attestation verification options."
         raise VerifierPreflightError(message)
@@ -247,7 +256,14 @@ def _statement_matches(output: bytes, expected: ArtifactIdentity) -> bool:
         return False
 
 
-async def _run_verifier(command: list[str], fd: int, directory: str) -> bytes:
+async def _run_verifier(
+    command: list[str],
+    fd: int,
+    directory: str,
+    *,
+    bundle_fd: int | None = None,
+    seconds: float = _TIMEOUT,
+) -> bytes:
     allowed = ("HOME", "PATH", "SYSTEMROOT", "SSL_CERT_FILE", "SSL_CERT_DIR")
     environment = {key: os.environ[key] for key in allowed if key in os.environ}
     environment["GH_PROMPT_DISABLED"] = "1"
@@ -256,8 +272,8 @@ async def _run_verifier(command: list[str], fd: int, directory: str) -> bytes:
             command,
             cwd=directory,
             environment=environment,
-            limits=ProcessLimits(_TIMEOUT, VERIFIER_OUTPUT_LIMIT),
-            pass_fds=(fd,),
+            limits=ProcessLimits(seconds, VERIFIER_OUTPUT_LIMIT),
+            pass_fds=(fd,) if bundle_fd is None else (fd, bundle_fd),
         )
     except OwnedProcessError as error:
         reason = {
@@ -299,7 +315,7 @@ async def _verify_open_artifact(
         "json",
     ]
     with tempfile.TemporaryDirectory(prefix="codex-gc-verify-") as directory:
-        output = await _run_verifier(command, fd, directory)
+        output = await _run_verifier(command, fd, directory, seconds=_TIMEOUT)
     if not _statement_matches(output, expected):
         raise ProvenanceRefusalError(RefusalReason.OUTPUT)
     if _fingerprint(fd) != before:
@@ -332,3 +348,256 @@ async def verify_artifact(
     except BaseException:
         os.close(fd)
         raise
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogVerification:
+    """Frozen catalog, bundle and exact publication identities."""
+
+    artifact: ArtifactIdentity
+    bundle: ArtifactIdentity
+    source: SourceIdentity
+    run_id: int
+    run_attempt: int
+
+
+@dataclass(frozen=True, slots=True)
+class SuppliedAssemblyVerification:
+    """Exact assembly, bundle and source identities for offline-bundle verification."""
+
+    artifact: ArtifactIdentity
+    bundle: ArtifactIdentity
+    source: SourceIdentity
+
+
+def _verified_certificate(entry: object, artifact: ArtifactIdentity) -> dict[str, object] | None:
+    if not _verified_entry_matches(entry, artifact) or not isinstance(entry, dict):
+        return None
+    verification = entry.get("verificationResult")
+    signature = verification.get("signature") if isinstance(verification, dict) else None
+    certificate = signature.get("certificate") if isinstance(signature, dict) else None
+    return certificate if isinstance(certificate, dict) else None
+
+
+def _verified_assembly_entry(entry: object, expected: SuppliedAssemblyVerification) -> bool:
+    certificate = _verified_certificate(entry, expected.artifact)
+    if certificate is None:
+        return False
+    required = {
+        "sourceRepositoryIdentifier": SOURCE_REPOSITORY_ID,
+        "sourceRepositoryOwnerIdentifier": SOURCE_OWNER_ID,
+        "sourceRepositoryDigest": expected.source.commit,
+        "sourceRepositoryRef": expected.source.ref,
+        "runnerEnvironment": "github-hosted",
+        "buildConfigURI": f"https://github.com/{SIGNER_WORKFLOW}@refs/heads/main",
+    }
+    return all(certificate.get(key) == value for key, value in required.items())
+
+
+def _assembly_statement_matches(output: bytes, expected: SuppliedAssemblyVerification) -> bool:
+    try:
+        result: object = json.loads(output, object_pairs_hook=_unique_object)
+    except ValueError, UnicodeDecodeError, RecursionError:
+        return False
+    return (
+        isinstance(result, list)
+        and bool(result)
+        and all(_verified_assembly_entry(entry, expected) for entry in result)
+    )
+
+
+def _verified_catalog_entry(entry: object, expected: CatalogVerification) -> bool:
+    certificate = _verified_certificate(entry, expected.artifact)
+    if certificate is None:
+        return False
+    required = {
+        "sourceRepositoryIdentifier": SOURCE_REPOSITORY_ID,
+        "sourceRepositoryOwnerIdentifier": SOURCE_OWNER_ID,
+        "sourceRepositoryDigest": expected.source.commit,
+        "sourceRepositoryRef": expected.source.ref,
+        "runnerEnvironment": "github-hosted",
+        "buildConfigURI": f"https://github.com/{CATALOG_SIGNER_WORKFLOW}@refs/heads/main",
+        "runInvocationURI": f"https://github.com/{REPOSITORY}/actions/runs/{expected.run_id}/attempts/{expected.run_attempt}",
+    }
+    return all(certificate.get(key) == value for key, value in required.items())
+
+
+def _catalog_statement_matches(output: bytes, expected: CatalogVerification) -> bool:
+    """Check identities in gh's verified certificate, not the supplied bundle."""
+    try:
+        result: object = json.loads(output, object_pairs_hook=_unique_object)
+    except ValueError, UnicodeDecodeError, RecursionError:
+        return False
+    return (
+        isinstance(result, list)
+        and bool(result)
+        and all(_verified_catalog_entry(entry, expected) for entry in result)
+    )
+
+
+def _bundle_digest(fd: int, identity: ArtifactIdentity) -> tuple[int, int, int, int]:
+    before = _fingerprint(fd)
+    if before[2] != identity.size:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    digest = hashlib.sha256()
+    offset = 0
+    while offset < identity.size:
+        block = os.pread(fd, min(1024 * 1024, identity.size - offset), offset)
+        if not block:
+            raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+        digest.update(block)
+        offset += len(block)
+    if digest.hexdigest() != identity.sha256 or _fingerprint(fd) != before:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    return before
+
+
+def _owned_bundle_identity(path: Path, fd: int) -> tuple[int, int, int, int, int]:
+    """Bind the private named input to the held regular-file descriptor."""
+    if not path.is_absolute() or path.suffix not in (".json", ".jsonl"):
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    parent = path.parent
+    try:
+        directory = parent.lstat()
+        named = path.stat(follow_symlinks=False)
+        opened = os.fstat(fd)
+        if (
+            not stat.S_ISDIR(directory.st_mode)
+            or directory.st_uid != os.geteuid()
+            or directory.st_mode & 0o077
+            or parent.resolve(strict=True) != parent
+            or not stat.S_ISREG(named.st_mode)
+            or named.st_uid != os.geteuid()
+            or named.st_mode & 0o022
+        ):
+            raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+
+        def identity(value: os.stat_result) -> tuple[int, int, int, int, int]:
+            return value.st_dev, value.st_ino, value.st_size, value.st_mtime_ns, value.st_ctime_ns
+
+        if identity(named) != identity(opened):
+            raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+        return identity(opened)
+    except OSError as error:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT) from error
+
+
+async def _verify_supplied_artifact(
+    path: Path,
+    bundle_path: Path,
+    verification: CatalogVerification | SuppliedAssemblyVerification,
+    *,
+    trusted_gh: Path,
+    seconds: float,
+) -> VerifiedArtifact:
+    """Verify exact supplied bytes with one of the fixed publisher policies."""
+    expected, bundle, source = verification.artifact, verification.bundle, verification.source
+    if (
+        type(expected) is not ArtifactIdentity
+        or type(bundle) is not ArtifactIdentity
+        or type(source) is not SourceIdentity
+        or source.ref != "refs/heads/main"
+        or (
+            isinstance(verification, CatalogVerification)
+            and (
+                type(verification.run_id) is not int
+                or verification.run_id <= 0
+                or type(verification.run_attempt) is not int
+                or verification.run_attempt <= 0
+            )
+        )
+        or not trusted_gh.is_absolute()
+        or not math.isfinite(seconds)
+        or seconds <= 0
+    ):
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT) from error
+    try:
+        bundle_fd = os.open(bundle_path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            before = _fingerprint(fd)
+            bundle_before = _bundle_digest(bundle_fd, bundle)
+            named_before = _owned_bundle_identity(bundle_path, bundle_fd)
+            if before[2] != expected.size:
+                raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+            command = [
+                str(trusted_gh),
+                "attestation",
+                "verify",
+                f"/proc/self/fd/{fd}",
+                "--bundle",
+                str(bundle_path),
+                "--repo",
+                REPOSITORY,
+                "--signer-workflow",
+                CATALOG_SIGNER_WORKFLOW
+                if isinstance(verification, CatalogVerification)
+                else SIGNER_WORKFLOW,
+                "--source-digest",
+                source.commit,
+                "--source-ref",
+                source.ref,
+                "--predicate-type",
+                PREDICATE_TYPE,
+                "--deny-self-hosted-runners",
+                "--format",
+                "json",
+            ]
+            with tempfile.TemporaryDirectory(prefix="codex-gc-catalog-verify-") as directory:
+                output = await _run_verifier(
+                    command, fd, directory, bundle_fd=bundle_fd, seconds=seconds
+                )
+            accepted = (
+                _catalog_statement_matches(output, verification)
+                if isinstance(verification, CatalogVerification)
+                else _assembly_statement_matches(output, verification)
+            )
+            if not accepted:
+                raise ProvenanceRefusalError(RefusalReason.OUTPUT)
+            if (
+                _fingerprint(fd) != before
+                or _bundle_digest(bundle_fd, bundle) != bundle_before
+                or _owned_bundle_identity(bundle_path, bundle_fd) != named_before
+            ):
+                raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+            return VerifiedArtifact(fd, before, expected, source, _token=_LEASE_TOKEN)
+        finally:
+            os.close(bundle_fd)
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+async def verify_catalog_artifact(
+    path: Path,
+    bundle_path: Path,
+    verification: CatalogVerification,
+    *,
+    trusted_gh: Path,
+    seconds: float,
+) -> VerifiedArtifact:
+    """Verify a catalog against its exact run-specific supplied bundle."""
+    if type(verification) is not CatalogVerification:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    return await _verify_supplied_artifact(
+        path, bundle_path, verification, trusted_gh=trusted_gh, seconds=seconds
+    )
+
+
+async def verify_supplied_assembly(
+    path: Path,
+    bundle_path: Path,
+    verification: SuppliedAssemblyVerification,
+    *,
+    trusted_gh: Path,
+    seconds: float,
+) -> VerifiedArtifact:
+    """Verify an assembly with its supplied bundle under the fixed installer policy."""
+    if type(verification) is not SuppliedAssemblyVerification:
+        raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
+    return await _verify_supplied_artifact(
+        path, bundle_path, verification, trusted_gh=trusted_gh, seconds=seconds
+    )

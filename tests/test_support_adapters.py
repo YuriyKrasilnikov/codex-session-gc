@@ -11,7 +11,6 @@ import os
 import socket
 import sys
 import threading
-import uuid
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,10 +22,9 @@ from codex_session_gc import diagnostics
 from codex_session_gc.artifacts import ArtifactIdentity
 from codex_session_gc.cli.main import main
 from codex_session_gc.cli.mcp_capability import McpCapability
-from codex_session_gc.cli.mcp_server import CatalogueService, SupportScope
+from codex_session_gc.cli.mcp_server import CatalogueService
 from codex_session_gc.compatibility.observation import ImportedSupport
 from codex_session_gc.compatibility.store import promote_support
-from codex_session_gc.installation.model import InstallLayout
 from codex_session_gc.installation.provenance import PREDICATE_TYPE, verify_artifact
 from tests.test_support_intake import _fixture
 
@@ -133,13 +131,14 @@ def test_doctor_and_mcp_select_explicit_records_without_restart(
             tools = await session.list_tools()
             tool = next(item for item in tools.tools if item.name == "compatibility_status")
             _require(
-                set(tool.input_schema.get("properties", {})) == {"record_sha256", "context_sha256"},
+                set(tool.input_schema.get("properties", {}))
+                == {"record_sha256", "context_sha256", "source"},
                 "MCP exposed filesystem authority to a client",
             )
             original = _data(await session.call_tool("compatibility_status", {}))
             _require(
-                _mapping(original["source_support"])["origin"] == "bundled_static_app_data",
-                "Bundled default changed",
+                _mapping(original["source_support"])["availability"] == "unknown",
+                "A selected installation without bundled support must remain unavailable",
             )
             _coverage_assertions(original, home, board)
             first_report = _data(
@@ -223,7 +222,7 @@ def test_doctor_and_mcp_select_explicit_records_without_restart(
             pytest.fail("Doctor attempted to open a network connection")
 
         monkeypatch.setattr(socket.socket, "connect", no_network)
-        main(args)
+        await asyncio.to_thread(main, args)
         doctor = json.loads(capsys.readouterr().out)
         _record_assertions(doctor, second.record_sha256)
         _require(
@@ -246,36 +245,39 @@ def test_doctor_and_server_reject_partial_local_scope(tmp_path: Path) -> None:
 def test_cancelled_mcp_read_releases_worker_after_read_finishes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Cancellation does not claim to interrupt an already running filesystem read."""
+    """Cancellation waits for the owned reader to observe the stop and close."""
     started = threading.Event()
     release = threading.Event()
     done = threading.Event()
-    expected_arguments = 3
 
-    def controlled(*args: object) -> object:
-        if len(args) != expected_arguments:
-            pytest.fail("Unexpected observation inputs")
+    def controlled(
+        _home: object, _helper: object, _selection: object, *, options: object, cancelled: object
+    ) -> diagnostics.DoctorReport:
+        _require(
+            isinstance(options, diagnostics.DiagnosticOptions), "Reader received no bounded options"
+        )
         started.set()
         try:
-            release.wait(timeout=5)
+            _require(release.wait(timeout=5), "Observation was not released")
+            _require(callable(cancelled) and cancelled(), "Cancellation did not reach the reader")
+            raise diagnostics.ObservationCancelledError
         finally:
             done.set()
-        return None
 
     monkeypatch.setattr(diagnostics, "inspect_selected_compatibility", controlled)
-    scope = SupportScope(InstallLayout(tmp_path), uuid.uuid4())
-    service = CatalogueService(tmp_path, capability=McpCapability.READ_ONLY, support_scope=scope)
+    service = CatalogueService(tmp_path, capability=McpCapability.READ_ONLY)
 
     async def scenario() -> None:
-        task = asyncio.create_task(service.compatibility_status("a" * 64, "b" * 64))
+        task = asyncio.create_task(service.compatibility_status())
         try:
             _require(await asyncio.to_thread(started.wait, 5), "Observation did not start")
             task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
-            _require(not done.is_set(), "Cancellation claimed to finish the pending worker")
+            await asyncio.sleep(0)
+            _require(not task.done() and not done.is_set(), "Cancellation abandoned its reader")
         finally:
             release.set()
-        _require(await asyncio.to_thread(done.wait, 5), "Observation worker did not finish")
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        _require(done.is_set(), "Observation worker did not finish before cancellation returned")
 
     asyncio.run(scenario())

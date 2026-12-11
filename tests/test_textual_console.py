@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import os
@@ -25,7 +24,7 @@ from textual.widgets.data_table import RowKey
 from codex_session_gc.cli import mcp_server, policy_preview
 from codex_session_gc.cli import textual_console as ui
 from codex_session_gc.cli.console_tasks import PreviewMode
-from codex_session_gc.cli.main import main
+from codex_session_gc.cli.main import _parser, main
 from codex_session_gc.cli.mcp_capability import McpCapability
 from codex_session_gc.domain import ArchiveState, ThreadId, UtcCutoff
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
@@ -40,6 +39,7 @@ from tests.current_storage_fixture import _review_manifest, _stored_rollout
 from tests.test_catalogue_query import _A, _B, _C, _CWD, _E, _mixed_index
 
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Awaitable, Callable
     from typing import Literal
 
@@ -547,19 +547,40 @@ def test_cli_mcp_binds_explicit_home(tmp_path: Path, monkeypatch: pytest.MonkeyP
     seen = []
 
     def run(
-        home: Path, helper: Path | None, receipts: Path | None, *, capability: McpCapability
+        home: Path,
+        helper: Path | None,
+        receipts: Path | None,
+        *,
+        capability: McpCapability,
+        **options: Path | str | None,
     ) -> int:
         assert helper is None
         assert receipts is None
-        seen.append((home, capability))
+        assert set(options) == {"codex", "mcp_name"}
+        seen.append((home, capability, options["codex"], options["mcp_name"]))
         return 0
 
     monkeypatch.setattr(mcp_server, "run", run)
     assert main(["mcp", "--home", str(tmp_path)]) == 0
-    assert main(["mcp", "--home", str(tmp_path), "--read-only"]) == 0
+    codex = tmp_path / "codex"
+    assert (
+        main(
+            [
+                "mcp",
+                "--home",
+                str(tmp_path),
+                "--read-only",
+                "--codex",
+                str(codex),
+                "--mcp-name",
+                "local-registration",
+            ]
+        )
+        == 0
+    )
     assert seen == [
-        (tmp_path.resolve(), McpCapability.CLEANUP),
-        (tmp_path.resolve(), McpCapability.READ_ONLY),
+        (tmp_path.resolve(), McpCapability.CLEANUP, None, None),
+        (tmp_path.resolve(), McpCapability.READ_ONLY, codex, "local-registration"),
     ]
     with pytest.raises(SystemExit):
         main(["mcp"])
@@ -688,6 +709,21 @@ def test_forced_teardown_joins_dispatched_backend(
     asyncio.run(scenario())
 
 
+def _startup_arguments(home: Path, helper: Path | None, receipts: Path) -> argparse.Namespace:
+    arguments = [
+        "ui",
+        "--home",
+        str(home),
+        "--cutoff",
+        CUTOFF.timestamp.isoformat(),
+        "--receipt-dir",
+        str(receipts),
+    ]
+    if helper is not None:
+        arguments.extend(("--helper", str(helper)))
+    return _parser().parse_args(arguments)
+
+
 @pytest.mark.parametrize("route", ["implicit", "explicit"])
 def test_startup_helper_discovery_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, route: str
@@ -707,11 +743,8 @@ def test_startup_helper_discovery_route(
     monkeypatch.setattr(ui.SessionApp, "run", finish)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    arguments = argparse.Namespace(
-        home=tmp_path,
-        cutoff=CUTOFF,
-        helper=Path("/explicit") if route == "explicit" else None,
-        receipt_dir=tmp_path.parent,
+    arguments = _startup_arguments(
+        tmp_path, Path("/explicit") if route == "explicit" else None, tmp_path.parent
     )
     assert ui.run(arguments) == 0
     assert calls == ([] if route == "explicit" else [True])
@@ -778,9 +811,7 @@ def test_missing_postdispatch_result_is_unknown(
     monkeypatch.setattr(ui.SessionApp, "run", close_without_result)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    arguments = argparse.Namespace(
-        home=tmp_path, cutoff=CUTOFF, helper=Path("/helper"), receipt_dir=tmp_path.parent
-    )
+    arguments = _startup_arguments(tmp_path, Path("/helper"), tmp_path.parent)
     unknown_status = 4
     assert ui.run(arguments) == unknown_status
     output = capsys.readouterr().out
@@ -803,9 +834,7 @@ def test_console_renders_timings_outside_the_completed_result(
     monkeypatch.setattr(ui.SessionApp, "run", finish)
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
-    arguments = argparse.Namespace(
-        home=tmp_path, cutoff=CUTOFF, helper=Path("/helper"), receipt_dir=tmp_path.parent
-    )
+    arguments = _startup_arguments(tmp_path, Path("/helper"), tmp_path.parent)
     assert ui.run(arguments) == result[1]
     lines = capsys.readouterr().out.splitlines()
     assert lines[0] == result[0]

@@ -66,6 +66,7 @@ class RecordOrigin(StrEnum):
 
     BUNDLED = "bundled_static_app_data"
     CALLER = "caller_supplied_unverified"
+    UNAVAILABLE = "unavailable"
 
 
 class RecordAvailability(StrEnum):

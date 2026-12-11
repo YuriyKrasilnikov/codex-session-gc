@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import gzip
 import hashlib
 import io
@@ -84,16 +85,20 @@ def _add_bad_member(archive: tarfile.TarFile, change: str) -> None:
         archive.addfile(bad, io.BytesIO(b""))
 
 
-def _bundle(change: str = "") -> bytes:
+def _bundle(change: str = "", *, native_inputs_sha256: str | None = None) -> bytes:
     """Construct a synthetic manifest-first release archive."""
     helper = b"test-native-helper"
-    contract = json.dumps(
-        {
-            "binary_sha256": list(hashlib.sha256(helper).digest()),
-            "source_identity": "qualified",
-            "wire_version": 6,
+    contract_value: dict[str, object] = {
+        "binary_sha256": list(hashlib.sha256(helper).digest()),
+        "source_identity": "qualified",
+        "wire_version": 6,
+    }
+    if native_inputs_sha256 is not None:
+        evidence = json.dumps({"compiled_source_manifest_sha256": native_inputs_sha256}).encode()
+        contract_value["qualification_evidence"] = {
+            "data_base64": base64.b64encode(evidence).decode("ascii")
         }
-    ).encode()
+    contract = json.dumps(contract_value).encode()
     wheel = io.BytesIO()
     with zipfile.ZipFile(wheel, "w") as archive:
         archive.writestr(
