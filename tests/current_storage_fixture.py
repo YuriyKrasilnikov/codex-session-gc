@@ -36,6 +36,7 @@ from codex_session_gc.execution.closed_work_request import (
     CollectionLimits,
     DatabaseContract,
     DatabaseKind,
+    DatabaseVariant,
     QualifiedHelperContract,
     prepare_request,
 )
@@ -208,16 +209,25 @@ def _fixture(  # noqa: C901, PLR0912
                             )
                         else:
                             connection.execute(f"INSERT INTO {name} VALUES(?)", (identity,))
-            excluded = "" if kind is DatabaseKind.BOARD else " AND name!='_sqlx_migrations'"
             schema = tuple(
                 connection.execute(
                     "SELECT type,name,tbl_name,sql FROM sqlite_schema "
-                    "WHERE name NOT LIKE 'sqlite_%'" + excluded + " ORDER BY type,name"
+                    "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
                 )
             )
             contracts.append(
                 DatabaseContract(
-                    kind, schema, () if kind is DatabaseKind.BOARD else ((1, b"synthetic", True),)
+                    kind,
+                    (
+                        DatabaseVariant(
+                            schema, () if kind is DatabaseKind.BOARD else ((1, b"synthetic", True),)
+                        ),
+                    )
+                    + (
+                        (DatabaseVariant(schema, ((2, b"synthetic-alt", True),)),)
+                        if kind is DatabaseKind.HISTORY
+                        else ()
+                    ),
                 )
             )
     snapshot = GraphSnapshot.from_records(

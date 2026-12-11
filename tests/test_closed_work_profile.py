@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 def _document() -> dict[str, object]:
     """Synthetic decoder data, explicitly not helper/schema qualification."""
     return {
-        "version": 1,
+        "version": 2,
         "wire_version": loader.WIRE_VERSION,
         "request_content_type": CONTENT_TYPE,
         "binary_sha256": list(bytes(range(32))),
@@ -36,8 +36,35 @@ def _document() -> dict[str, object]:
         "databases": [
             {
                 "kind": kind.value,
-                "schema": [["table", "synthetic", "synthetic", "CREATE TABLE synthetic(x)"]],
-                "migrations": [] if kind is DatabaseKind.BOARD else [[1, [1, 2, 3], True]],
+                "variants": [
+                    {
+                        "schema": [
+                            ["table", "synthetic", "synthetic", "CREATE TABLE synthetic(x)"]
+                        ],
+                        "migrations": (
+                            []
+                            if kind is DatabaseKind.BOARD
+                            else [[9 if kind is DatabaseKind.HISTORY else 1, [1, 2, 3], True]]
+                        ),
+                    },
+                    *(
+                        [
+                            {
+                                "schema": [
+                                    [
+                                        "table",
+                                        "synthetic",
+                                        "synthetic",
+                                        "CREATE TABLE synthetic(x,y)",
+                                    ]
+                                ],
+                                "migrations": [[9, [1, 2, 3], True], [10, [4], True]],
+                            }
+                        ]
+                        if kind is DatabaseKind.HISTORY
+                        else []
+                    ),
+                ],
             }
             for kind in DatabaseKind
         ],
@@ -53,11 +80,12 @@ def test_decode_exact_typed_contract_and_bind_all_resource_bytes() -> None:
     assert contract.binary_sha256 == bytes(range(32))
     assert contract.source_identity == "synthetic-unqualified-loader-test"
     assert {entry.kind for entry in contract.databases} == set(DatabaseKind)
-    assert contract.databases[0].schema == (
+    assert contract.databases[0].variants[0].schema == (
         ("table", "synthetic", "synthetic", "CREATE TABLE synthetic(x)"),
     )
-    assert contract.databases[0].migrations == ((1, b"\x01\x02\x03", True),)
+    assert contract.databases[0].variants[0].migrations == ((1, b"\x01\x02\x03", True),)
     assert contract.evidence.content_type == loader.CONTRACT_CONTENT_TYPE
+    assert contract.evidence.version == loader.PROFILE_VERSION
     assert contract.evidence.data == raw
     assert contract.evidence.digest == sha256(raw).digest()
     changed = loader._decode_contract(raw + b"\n")
@@ -85,7 +113,7 @@ def test_public_loader_uses_only_fixed_package_resource(
     "mutate",
     [
         lambda d: d.update(version=True),
-        lambda d: d.update(version=2),
+        lambda d: d.update(version=1),
         lambda d: d.update(wire_version=6),
         lambda d: d.update(wire_version=8),
         lambda d: d.update(wire_version=True),
@@ -100,16 +128,20 @@ def test_public_loader_uses_only_fixed_package_resource(
         lambda d: d["qualification_evidence"].update(data_base64="!invalid"),
         lambda d: d["qualification_evidence"].update(data_base64=""),
         lambda d: d["databases"][0].update(kind="unknown.sqlite"),
-        lambda d: d["databases"][0].update(schema=[]),
-        lambda d: d["databases"][0].update(schema=[["table", "x", "x"]]),
-        lambda d: d["databases"][0].update(schema=[["other", "x", "x", None]]),
-        lambda d: d["databases"][0].update(migrations=[[True, [1], True]]),
-        lambda d: d["databases"][0].update(migrations=[[1, [], True]]),
-        lambda d: d["databases"][0].update(migrations=[[1, [1], 1]]),
-        lambda d: d["databases"][-1].update(migrations=[[1, [1], True]]),
+        lambda d: d["databases"][0]["variants"][0].update(schema=[]),
+        lambda d: d["databases"][0]["variants"][0].update(schema=[["table", "x", "x"]]),
+        lambda d: d["databases"][0]["variants"][0].update(schema=[["other", "x", "x", None]]),
+        lambda d: d["databases"][0]["variants"][0].update(migrations=[[True, [1], True]]),
+        lambda d: d["databases"][0]["variants"][0].update(migrations=[[1, [], True]]),
+        lambda d: d["databases"][0]["variants"][0].update(migrations=[[1, [1], 1]]),
+        lambda d: d["databases"][-1]["variants"][0].update(migrations=[[1, [1], True]]),
         lambda d: d["databases"][1].update(kind=d["databases"][0]["kind"]),
-        lambda d: d["databases"][0].update(migrations=[[1, [1], True], [1, [2], True]]),
-        lambda d: d["databases"][0]["schema"].append(d["databases"][0]["schema"][0]),
+        lambda d: d["databases"][0]["variants"][0].update(
+            migrations=[[1, [1], True], [1, [2], True]]
+        ),
+        lambda d: d["databases"][0]["variants"][0]["schema"].append(
+            d["databases"][0]["variants"][0]["schema"][0]
+        ),
     ],
 )
 def test_refuse_unsupported_or_malformed_contract(mutate: Callable) -> None:
@@ -127,7 +159,7 @@ def test_refuse_invalid_document(raw: bytes) -> None:
 
 def test_refuse_duplicate_json_fields_at_any_depth() -> None:
     raw = json.dumps(_document()).encode()
-    duplicate = raw.replace(b'"version": 1', b'"version": 1, "version": 1', 1)
+    duplicate = raw.replace(b'"version": 2', b'"version": 2, "version": 2', 1)
     with pytest.raises(loader.ContractRefused):
         loader._decode_contract(duplicate)
     nested = raw.replace(b'"content_type":', b'"version": 1, "content_type":', 1)
@@ -142,6 +174,8 @@ def test_fresh_observation_requires_exact_current_profile() -> None:
         loader.reconciliation_contract(
             replace(current.evidence, data=current.evidence.data + b"\n"), current
         )
+    with pytest.raises(loader.ContractRefused):
+        loader.reconciliation_contract(replace(current.evidence, version=1), current)
 
 
 @pytest.mark.parametrize("version", [1, 2, 3, 4, 5, 6, 8])
@@ -189,7 +223,7 @@ def test_official_board_channel_upgrade_keeps_one_exact_schema_identity() -> Non
             schemas.append(
                 connection.execute(
                     "SELECT type,name,tbl_name,sql FROM sqlite_schema "
-                    "WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
+                    "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
                 ).fetchall()
             )
         finally:

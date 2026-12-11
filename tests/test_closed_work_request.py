@@ -767,3 +767,71 @@ def test_exact_ids_request_binds_per_unit_ceiling(tmp_path: Path) -> None:
     value = json.loads(_prepare(tmp_path, observation, selection, helper).data)
     assert value["age_policy"] == {"kind": "exact_ids", "ids": [str(_id(2).value)]}
     assert value["deletion_scope"] == value["age_policy"]["ids"]
+
+
+def test_history_matches_a_complete_signature_not_mixed_variants() -> None:
+    connection = sqlite_engine.connect(":memory:")
+    try:
+        connection.execute("CREATE TABLE turns(id INTEGER)")
+        connection.execute(
+            "CREATE TABLE _sqlx_migrations(version INTEGER, checksum BLOB, success INTEGER)"
+        )
+        connection.execute("INSERT INTO _sqlx_migrations VALUES(9, ?, 1)", (b"nine",))
+        schema9 = tuple(
+            connection.execute(
+                "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
+            )
+        )
+        connection.execute("ALTER TABLE turns ADD COLUMN client_turn_id TEXT")
+        connection.execute("INSERT INTO _sqlx_migrations VALUES(10, ?, 1)", (b"ten",))
+        schema10 = tuple(
+            connection.execute(
+                "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
+            )
+        )
+        migrations9 = ((9, b"nine", True),)
+        migrations10 = (*migrations9, (10, b"ten", True))
+        contract = adapter.DatabaseContract(
+            DatabaseKind.HISTORY,
+            (
+                adapter.DatabaseVariant(schema9, migrations9),
+                adapter.DatabaseVariant(schema10, migrations10),
+            ),
+        )
+        adapter.validate_database_schema(connection, contract)
+        connection.execute("DELETE FROM _sqlx_migrations WHERE version=10")
+        with pytest.raises(PreparationRefused):
+            adapter.validate_database_schema(connection, contract)
+    finally:
+        connection.close()
+
+
+@pytest.mark.parametrize("mutation", ["legal-extra-object", "ledger-shape"])
+def test_exact_schema_refuses_extra_object_and_changed_ledger(mutation: str) -> None:
+    connection = sqlite_engine.connect(":memory:")
+    try:
+        connection.execute("CREATE TABLE data(id INTEGER)")
+        connection.execute(
+            "CREATE TABLE _sqlx_migrations(version INTEGER,checksum BLOB,success INTEGER)"
+        )
+        connection.execute("INSERT INTO _sqlx_migrations VALUES(1, ?, 1)", (b"one",))
+        schema = tuple(
+            connection.execute(
+                "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
+            )
+        )
+        contract = adapter.DatabaseContract(
+            DatabaseKind.STATE, (adapter.DatabaseVariant(schema, ((1, b"one", True),)),)
+        )
+        adapter.validate_database_schema(connection, contract)
+        if mutation == "legal-extra-object":
+            connection.execute("CREATE TABLE sqliteXextra(id INTEGER)")
+        else:
+            connection.execute("ALTER TABLE _sqlx_migrations ADD COLUMN extra TEXT")
+        with pytest.raises(PreparationRefused):
+            adapter.validate_database_schema(connection, contract)
+    finally:
+        connection.close()
