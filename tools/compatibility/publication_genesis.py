@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
@@ -13,9 +14,12 @@ from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES
 from codex_session_gc.compatibility.catalog import validate_publication_transition
 from codex_session_gc.compatibility.discovery import API_BASE, PAGES_BASE, fetch_channel_bytes
 from codex_session_gc.installation.download import HttpNotFoundError
+from codex_session_gc.installation.process import ProcessLimits, run_owned
 from tools.compatibility.publication_floor import GENESIS_SHA256
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from codex_session_gc.compatibility.catalog import Catalog
     from codex_session_gc.compatibility.discovery import CatalogLimits
     from codex_session_gc.installation.download import Transport
@@ -76,13 +80,16 @@ def validate_genesis_observation(value: object) -> GenesisObservation:
     return GenesisObservation(value["site_url"], value["build_type"], 0, _NOT_FOUND)
 
 
-async def observe_genesis(
+async def observe_genesis(  # noqa: PLR0913
     transport: Transport,
     limits: CatalogLimits,
     catalog: Catalog,
     *,
     event: str,
     latest_success: SuccessfulPublication | None,
+    trusted_gh: Path,
+    token: str,
+    scratch: Path,
 ) -> GenesisObservation:
     """Observe the one approved genesis case; this is not publication authority."""
     if (
@@ -94,7 +101,36 @@ async def observe_genesis(
         msg = "The candidate is not the exact manually initiated genesis."
         raise GenesisUnavailableError(msg)
     validate_publication_transition(None, catalog)
-    site_raw = await fetch_channel_bytes(transport, f"{API_BASE}/pages", MANIFEST_MAX_BYTES, limits)
+    if (
+        not trusted_gh.is_absolute()
+        or not scratch.is_absolute()
+        or not token
+        or "\n" in token
+        or "\r" in token
+    ):
+        msg = "Authenticated Pages settings observation is unavailable."
+        raise GenesisUnavailableError(msg)
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(scratch),
+        "GH_TOKEN": token,
+        "GH_PROMPT_DISABLED": "1",
+    }
+    for key in ("SSL_CERT_FILE", "SSL_CERT_DIR"):
+        if key in os.environ:
+            environment[key] = os.environ[key]
+    site_raw = await run_owned(
+        [
+            str(trusted_gh),
+            "api",
+            "--hostname",
+            "github.com",
+            "repos/YuriyKrasilnikov/codex-session-gc/pages",
+        ],
+        cwd=scratch,
+        environment=environment,
+        limits=ProcessLimits(limits.remaining(), MANIFEST_MAX_BYTES),
+    )
     try:
         site = json.loads(site_raw)
         url = urlsplit(site["html_url"])

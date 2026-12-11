@@ -11,6 +11,7 @@ import pytest
 
 from codex_session_gc.compatibility.discovery import CatalogLimits
 from codex_session_gc.installation.download import HttpNotFoundError
+from codex_session_gc.installation.process import OwnedProcessError, ProcessFailure
 from tests.test_compatibility_catalog import _fixture, _parse
 from tools.compatibility import publication_genesis
 
@@ -22,19 +23,17 @@ if TYPE_CHECKING:
 class _Transport:
     def __init__(self, mode: str) -> None:
         self.mode = mode
+        self.requests: list[str] = []
 
     async def get(
         self, url: str, *, limit: int, deadline: float, sink: Callable[[bytes], None]
     ) -> None:
         assert deadline > 0
+        self.requests.append(url)
         if url.endswith("/pages"):
-            if self.mode == "missing_site":
-                raise HttpNotFoundError
-            value = {
-                "build_type": "workflow",
-                "html_url": "https://yuriykrasilnikov.github.io/codex-session-gc/",
-            }
-        elif "/deployments?" in url:
+            msg = "Pages settings must not be fetched anonymously"
+            raise AssertionError(msg)
+        if "/deployments?" in url:
             value = [{"id": 1}] if self.mode == "prior" else []
         else:
             if self.mode == "timeout":
@@ -45,33 +44,78 @@ class _Transport:
         sink(raw)
 
 
-def _observe(mode: str, catalog: object, event: str) -> None:
-    async def run() -> None:
-        await publication_genesis.observe_genesis(
-            _Transport(mode),
-            CatalogLimits(asyncio.get_running_loop().time() + 10),
-            catalog,
-            event=event,
-            latest_success=None,  # type: ignore[arg-type]
-        )
-
-    asyncio.run(run())
-
-
-def test_only_exact_manual_genesis_with_configured_empty_site(
+def test_only_exact_manual_genesis_with_authenticated_site_and_public_history(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     catalog = _parse(_fixture()[0])
     monkeypatch.setattr(publication_genesis, "GENESIS_SHA256", catalog.sha256)
-    _observe("empty", catalog, "workflow_dispatch")
+    mode = "empty"
+    token = "test-token"  # noqa: S105
+    calls: list[list[str]] = []
+
+    async def fake_owned(
+        command: list[str],
+        *,
+        cwd: Path,
+        environment: dict,
+        limits: object,
+    ) -> bytes:
+        assert command == [
+            str(tmp_path / "gh"),
+            "api",
+            "--hostname",
+            "github.com",
+            "repos/YuriyKrasilnikov/codex-session-gc/pages",
+        ]
+        assert cwd == tmp_path
+        assert environment["GH_TOKEN"] == token
+        assert token not in command
+        assert limits is not None
+        calls.append(command)
+        if mode == "auth_failure":
+            raise OwnedProcessError(ProcessFailure.FAILED)
+        return json.dumps(
+            {
+                "build_type": "workflow",
+                "html_url": "https://yuriykrasilnikov.github.io/codex-session-gc/",
+            }
+        ).encode()
+
+    monkeypatch.setattr(publication_genesis, "run_owned", fake_owned)
+
+    def observe(transport: _Transport, event: str) -> None:
+        async def run() -> None:
+            await publication_genesis.observe_genesis(
+                transport,
+                CatalogLimits(asyncio.get_running_loop().time() + 10),
+                catalog,
+                event=event,
+                latest_success=None,
+                trusted_gh=tmp_path / "gh",
+                token=token,
+                scratch=tmp_path,
+            )
+
+        asyncio.run(run())
+
+    transport = _Transport("empty")
+    observe(transport, "workflow_dispatch")
+    assert len(calls) == 1
+    assert len(transport.requests) == len(("deployments", "current"))
+    assert "/deployments?" in transport.requests[0]
+    assert transport.requests[1].endswith("/current.json")
     with pytest.raises(publication_genesis.GenesisUnavailableError):
-        _observe("empty", catalog, "push")
+        observe(_Transport("empty"), "push")
     with pytest.raises(publication_genesis.GenesisUnavailableError):
-        _observe("prior", catalog, "workflow_dispatch")
-    with pytest.raises(HttpNotFoundError):
-        _observe("missing_site", catalog, "workflow_dispatch")
+        observe(_Transport("prior"), "workflow_dispatch")
     with pytest.raises(TimeoutError):
-        _observe("timeout", catalog, "workflow_dispatch")
+        observe(_Transport("timeout"), "workflow_dispatch")
+    mode = "auth_failure"
+    no_fallback = _Transport("empty")
+    with pytest.raises(OwnedProcessError):
+        observe(no_fallback, "workflow_dispatch")
+    assert no_fallback.requests == []
 
 
 def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
@@ -125,7 +169,7 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
 
     async def run() -> None:
         prepared = await publication._observe(
-            tmp_path, "a" * 40, "workflow_dispatch", tmp_path / "gh", tmp_path, 123, 1
+            tmp_path, "a" * 40, "workflow_dispatch", tmp_path / "gh", tmp_path, 123, 1, "test-token"
         )
         observations = prepared[4]
         stage = StageFiles(
@@ -140,6 +184,7 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
             tmp_path,
             123,
             1,
+            "test-token",
             genesis_stage=stage,
         )
         assert checked[4] == observations
@@ -152,6 +197,7 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
                 tmp_path,
                 124,
                 1,
+                "test-token",
                 genesis_stage=stage,
             )
 

@@ -137,6 +137,7 @@ async def _observe(  # noqa: PLR0913, PLR0917
     scratch: Path,
     publication_run_id: int,
     publication_run_attempt: int,
+    token: str,
     *,
     genesis_stage: StageFiles | None = None,
 ) -> tuple[
@@ -168,7 +169,14 @@ async def _observe(  # noqa: PLR0913, PLR0917
             _fail("A prior publication exists but the visible locator is unavailable.")
         if genesis_stage is None:
             genesis_observation = await observe_genesis(
-                channel, limits, candidate, event=event, latest_success=None
+                channel,
+                limits,
+                candidate,
+                event=event,
+                latest_success=None,
+                trusted_gh=gh,
+                token=token,
+                scratch=scratch,
             )
         else:
             observed = json.loads(genesis_stage.observations)
@@ -255,7 +263,7 @@ async def _prepare(  # noqa: PLR0913, PLR0917
     dict[str, object],
 ]:
     catalog, records, floor, latest, observations, limits, channel, releases = await _observe(
-        root, commit, event, gh, scratch, publication_run_id, publication_run_attempt
+        root, commit, event, gh, scratch, publication_run_id, publication_run_attempt, token
     )
     proofs: list[ProvenAssembly] = []
     try:
@@ -482,7 +490,7 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
                     _fail("Prepared static generation differs from the signed stage.")
         if args.command == "predeploy":
             *_, observations, _, _, _ = await _observe(
-                root, commit, event, gh, scratch, run_id, attempt, genesis_stage=stage
+                root, commit, event, gh, scratch, run_id, attempt, token, genesis_stage=stage
             )
             if _observation_bytes(observations) != stage.observations:
                 _fail("Source, release or publication floor changed before deployment.")

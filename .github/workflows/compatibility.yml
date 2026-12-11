@@ -54,6 +54,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pages: read
     outputs:
       stage_sha256: ${{ steps.prepare.outputs.stage_sha256 }}
     env:
