@@ -135,13 +135,14 @@ A digest becomes selectable
 only when the Python contract resource records its qualification. Source profile
 qualification and installation are separate operations.
 
-The 0.5.2 validator uses the exact state schema through migration 64,
-thread history schema through migration 9 and the pinned exact companion database
-schemas. The helper bundles SQLite 3.54.1; the Python application also uses
-SQLite 3.54.1. Local artifacts have been verified; publication and public
-installation remain separate prerequisites. The exact
-DDL and checksum identities are qualification inputs. Different schemas, triggers or migrations
-refuse cleanup; no additional schema variant is admitted by this profile.
+The validator admits the exact state schema through migration 64 and the
+pinned companion database schemas. The optional thread-history database can
+match either complete qualified signature, including its migration ledger,
+through migration 9 or 10. The helper validates those signatures on the
+existing cleanup transactions. Reference migrations run in memory. Cleanup
+never migrates an observed database. The helper and application use SQLite
+3.54.1. Extra schema objects, changed table definitions and altered migration
+identities refuse before destructive effects.
 The exact board schema includes `board_templates` and nullable
 `channels.description`. Only a selected root's template rows enter its declared
 board effects; selecting a child preserves its parent's template. Opaque retained
@@ -284,11 +285,11 @@ or `physical_rollouts.py`. Fixture-feature builds never enter a release.
 See [the compatibility procedure](../docs/compatibility.md) for deciding which
 checks and producer witnesses a Codex update actually changes.
 
-The journal envelope identity, including its historical MIME label and payload
-version 1, is preserved; execution accepts only wire 7. Completed old receipt
-metadata remains readable without decoding or replaying a retired request.
-Unresolved old-profile requests require their named qualified consumer. There is
-no fallback to a retired request format or another schema. The helper may create
+Native requests use JSON wire 7 and journal request payload version 1. The
+current profile and its journal payload both use version 2. Saved lifecycle
+metadata remains readable for earlier receipts. Detailed effects requiring an
+earlier profile use the original qualified consumer, with its own storage
+observation limits. The current helper cannot reinterpret earlier profile evidence. The helper may create
 `.tmp` and its maintenance lock without sweeping unrelated writer locks.
 Rebuilt binaries require independent qualification before the static resource
 authorizes their digest.

@@ -11,6 +11,36 @@ The pinned native source is OpenAI Codex commit
 source profile uses wire 7 for dated and exact-ID selections. Its qualification
 covers the separate helper and the documented storage boundaries.
 
+## 0.9.0 behavior
+
+The supported scope is selected stopped persistent local stock Codex CLI 0.177.1
+work on Ubuntu 26.04 LTS x86_64 with glibc 2.43. Related selected-thread metadata
+updates and history-reference publication must finish before cleanup; acquiring a
+writer guard does not establish that they have finished. Unrelated work can
+continue on the qualified local filesystem. Guardian V3 board storage, live
+realtime transport, actual rollback migration, NFS, cross-host coordination and
+concurrent offline replacement are outside this assessment. Bounded observations
+do not establish the complete producer lifecycle.
+
+The profile uses wire 7 and admits either exact thread-history schema through
+migration 9 or through migration 10 when the optional database is present.
+Other declared databases retain their own exact schema requirements. Cleanup
+does not migrate storage. A matching schema or version alone does not establish
+that a producer or environment is supported; consult the selected assessment
+and its conditions as well as the local observations.
+
+The separate derived `turn_metadata_1.sqlite` cache is outside the cleanup
+profile. Cached steering text, local image paths and search metadata may remain
+after cleanup. A named-path observation does not establish the producer's
+effective root or whether the cache is in use. Cleanup is not complete erasure
+of all derived data.
+
+The compatibility report distinguishes the configured MCP command from an
+actual `compatibility_status` response on the connected server. A configuration
+read does not identify the process serving an existing connection. CLI and
+terminal observations cannot establish that connected server's version; ask the
+server on that connection and reconnect when needed.
+
 ## 0.8.0 contract
 
 The bundled `supported_within_scope` assessment covers selected stopped
@@ -205,10 +235,43 @@ The profile's declared native-input digest is not an independent observation of
 the source tree. MCP exposes the same read-only information through
 `compatibility_status`, using the home and helper fixed at server startup.
 
-An explicit `support import` can retrieve a specified GitHub release asset and
+### Selecting an assessment
+
+```sh
+codex-session-gc support check --codex-version X.Y.Z
+codex-session-gc support update --codex-version X.Y.Z
+codex-session-gc support status
+codex-session-gc support reset
+```
+
+`check` explicitly contacts the signed compatibility channel, verifies and
+stores its current catalog observation, and leaves the saved assessment selection
+unchanged. `update` verifies the catalog and the exact selected record before
+saving it for the installation. Both require a separately trusted verifier.
+`status` reads saved information offline; `reset` explicitly selects the bundled
+assessment again. Reset does not delete imported records or receipts. The
+commands accept `--help` for installation selection and other options.
+
+A selection binds exact record and verification-context identities to the
+installation; it is not a moving latest release. The catalog associates an exact
+GC distribution with exact assessed Codex targets. A later catalog can withdraw
+an assessment or supersede it with another record; neither silently changes the
+saved selection. Unassessed does not mean incompatible. Missing or corrupt selected
+data is unavailable and does not silently fall back to bundled support. An explicit
+bundled observation is distinct from resetting the saved selection.
+
+Offline status reports what was last observed, including known withdrawal; it
+cannot prove that no newer publication exists. A failed network check preserves
+prior saved information but cannot establish current freshness. Recorded
+verification is not fresh authentication. The assessment is advisory and does
+not change application code, Codex configuration or cleanup authority. A different
+GC distribution or execution contract can require a full installation. Ordinary
+compatibility observations do not perform network discovery.
+
+The historical explicit `support import` route can retrieve a specified GitHub release asset and
 verify its exact bytes with the trusted installed `gh`. Supply its asset ID,
 SHA-256, size and the full GC source commit that signed the support record.
-For a post-release assessment this commit can be newer than the assembly commit.
+For a historically published post-release assessment this commit can be newer than the assembly commit.
 The returned record and
 verification-context digests select an explicit later `support show`. A stored
 receipt says verification was recorded at import time; offline display does not
@@ -243,9 +306,9 @@ codex-session-gc doctor --home /absolute/codex-home \
   --support-record-sha256 RECORD_SHA256 --support-context-sha256 CONTEXT_SHA256
 ```
 
-The four support options are all required; without them doctor uses the bundled
-record. If the selected record, its receipt or its installation cannot be read
-and checked within the bounds, the selected record is unavailable. There is no
+The four support options are all required for this explicit override. If the
+selected record, its receipt or its installation cannot be read and checked
+within the bounds, the selected record is unavailable. There is no
 fallback to another record, and local compatibility observations remain visible.
 The selected installation identifies where verification was recorded; the
 profile and helper compared are those observed by the current doctor call. A
@@ -253,9 +316,10 @@ different running package or helper can therefore produce an identity mismatch.
 
 For MCP, set `--support-install-dir` and `--support-installation-id` together
 at server startup. Managed installation activation includes them in its
-reported `mcp_argv`. Call `compatibility_status` with no arguments for bundled
-support, or with both `record_sha256` and `context_sha256` for an imported
-record in that fixed installation. A later call may select another imported
+reported `mcp_argv`. Call `compatibility_status` with no arguments for the
+configured selection, with `source: "bundled"` for a bundled observation, or
+with both `record_sha256` and `context_sha256` for an imported record in that
+fixed installation. A later call may select another imported
 record without restarting. Clients cannot supply a path or installation ID to
 the tool. Saved verification remains an origin record, not fresh authentication;
 no record or binding comparison grants cleanup authority.
@@ -432,13 +496,13 @@ Validate and copy the exact source record to a new absolute output path:
 PYTHONPATH=src .venv/bin/python -m tools.support_record --output "$RECORD"
 ```
 
-Retain its reported SHA-256 and size. The support-only workflow can attest those
-exact bytes from the trusted GC repository's `artifacts.yml` workflow on
-`refs/heads/main`; its assembly commit is separate from the upstream Codex target
-commit. Promote the same bytes and verify
-the resulting asset before import as described above. An offline receipt records
-the earlier verification; it does not reauthenticate a signature or prove that an
-installed Codex binary came from the stated upstream commit.
+Retain its reported SHA-256 and size. The compatibility catalog binds the exact
+record to a qualified GC distribution and exact Codex target. A new assessment
+for an unchanged execution contract can be distributed through the signed channel
+without publishing a new GC release. Earlier individually verified release
+assets remain historical records and can still be imported explicitly. A saved
+receipt records an earlier verification; it does not reauthenticate a signature
+or prove that an installed Codex binary came from the stated upstream commit.
 
 The scope requires the actual producer and helper to use qualified matching
 storage locations. For 0.5.1, runtime admission covers local stock Codex 0.166.0
@@ -455,13 +519,15 @@ Unknown source variants stay protected. In particular, an Internal
 Guardian source is not the qualified `SubAgentSource::Other("guardian")` case and
 remains unknown/protected; this does not claim a complete Guardian lifecycle.
 
-### Publish the README compatibility badge
+### Compatibility badge and matrix
 
-Generate `codex-compatibility-badge.json` from the support record being released.
-Set that asset's GitHub display label to the JSON `label` and version `message`
-joined by a space, for example `Codex CLI 0.171.0`. The README displays the
-version from the public GitHub Latest release API and links to the support
-conditions. Verify the rendered version against the released support record.
+The paired README badge and the compatibility matrix are generated from the same
+catalog. The badge pairs the latest released GC distribution with its greatest
+exact supported stable Codex target; the matrix lists the full assessed set and
+withdrawals. A dash indicates that the selected GC release has no matching
+positive assessment. Cached displays can lag publication, so inspect the catalog
+and its observation time when freshness matters. Neither display authorizes
+cleanup.
 
 ## Current validation boundaries
 
@@ -565,17 +631,24 @@ downloaded size and digest before transferring the component. Manual support
 runs on main check asset availability with a HEAD request. A malformed locator
 or failed acquisition fails the run.
 
-Before a future unpublished release archive is used to establish native and
-installed qualification for a staged change, a trusted maintainer must run the
-native qualification off the hosted workflow against the exact intended head,
-base and resulting tree. The maintainer verifies the privately staged archive
-against the locally qualified bytes and records the scoped results for those
-Git identities on the PR. Requalify when any of the identities changes. To
-demonstrate the staged control,
-run a PR and a main push containing an absent locator in a permitted test context;
-inspect each run's acquisition and staged-source summaries and confirm that no
-native component or matched-artifact upload, assembly, or attestation occurred.
-Also exercise malformed and unavailable declared locators and verify failure.
+For a native change with a staged component, a maintainer can dispatch
+`artifacts.yml` on the canonical `main` branch with `mode=candidate`.
+Supply the complete reviewed `candidate_sha`, plus the independently checked
+`candidate_archive_sha256` and `candidate_archive_bytes`. The acquisition job
+compares these values with the selected source's locator before download and
+checks the fetched bytes before transfer. Keep candidate material and any
+test outputs suitable for the repository's artifact readership. The draft
+release's access rules do not make transferred Actions artifacts private.
+
+For the stock cases, also supply `fixture_asset_id`, `fixture_sha256` and
+`fixture_bytes` together. The verifier requires the fixture digest from the
+candidate's qualification and the exact downloaded bytes. With no fixture the
+stock lane is skipped. The candidate lane reports the actual checked-out
+source separately from the workflow run's main-branch identity. Match that
+source to the reviewed PR head before accepting the result, and recheck
+after a changed head. Candidate runs do not attest an assembly or support
+record. A staged source-only success remains insufficient for native or
+installed acceptance.
 
 The artifact lane builds the sdist, builds its wheel, checks the matched bundle,
 and installs that bundle into a separate environment outside the checkout.

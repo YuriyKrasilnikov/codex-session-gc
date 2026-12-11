@@ -1,0 +1,164 @@
+name: Publish compatibility data
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - compatibility/**
+      - tools/compatibility/publication*.py
+      - src/codex_session_gc/compatibility/**
+      - src/codex_session_gc/installation/**
+      - src/codex_session_gc/artifacts/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/compatibility.yml
+  workflow_dispatch:
+    inputs:
+      assembly_run_id:
+        description: Exact assembly workflow run ID for a staged consumer
+        required: false
+        type: string
+      assembly_run_attempt:
+        description: Exact assembly workflow attempt for a staged consumer
+        required: false
+        type: string
+  release:
+    types: [published, edited]
+
+permissions: {}
+
+concurrency:
+  group: compatibility-publication
+  cancel-in-progress: false
+
+jobs:
+  release-bridge:
+    name: Request compatibility refresh
+    if: github.event_name == 'release' && github.repository == 'YuriyKrasilnikov/codex-session-gc'
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the main workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run compatibility.yml --repo YuriyKrasilnikov/codex-session-gc --ref main
+
+  prepare:
+    name: Validate compatibility publication
+    if: >-
+      github.repository == 'YuriyKrasilnikov/codex-session-gc' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      stage_sha256: ${{ steps.prepare.outputs.stage_sha256 }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: ${{ github.workspace }}/src
+      ASSEMBLY_RUN_ID: ${{ inputs.assembly_run_id }}
+      ASSEMBLY_RUN_ATTEMPT: ${{ inputs.assembly_run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify inputs and prepare the catalog
+        id: prepare
+        run: |
+          set -eu
+          args=()
+          if [ -n "$ASSEMBLY_RUN_ID" ] || [ -n "$ASSEMBLY_RUN_ATTEMPT" ]; then
+            [[ "$ASSEMBLY_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+            [[ "$ASSEMBLY_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+            args+=(--assembly-run-id "$ASSEMBLY_RUN_ID" --assembly-run-attempt "$ASSEMBLY_RUN_ATTEMPT")
+          fi
+          python3 -m tools.compatibility.publication prepare --stage "$RUNNER_TEMP/compat-stage" "${args[@]}" > "$RUNNER_TEMP/compat-stage-result.json"
+          python3 -c 'import json,os,re; x=json.load(open(os.environ["RUNNER_TEMP"]+"/compat-stage-result.json")); h=x["stage_sha256"]; assert re.fullmatch("[0-9a-f]{64}",h); print("stage_sha256="+h)' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-stage
+          path: ${{ runner.temp }}/compat-stage
+          if-no-files-found: error
+          retention-days: 1
+
+  attest:
+    name: Attest compatibility catalog
+    needs: prepare
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: ${{ github.workspace }}/src
+      STAGE_SHA256: ${{ needs.prepare.outputs.stage_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-stage
+          path: ${{ runner.temp }}/compat-stage
+      - name: Verify the exact staged catalog
+        run: python3 -m tools.compatibility.publication verify-stage --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256"
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/compat-stage/catalog.json
+      - name: Verify attestation and assemble the generation
+        env:
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -eu
+          python3 -m tools.compatibility.publication finalize --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --bundle "$ATTESTATION_BUNDLE" --site "$RUNNER_TEMP/compat-site"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: ${{ runner.temp }}/compat-site
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compatibility-site
+          path: ${{ runner.temp }}/compat-site
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish compatibility
+    needs: [prepare, attest]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONPATH: ${{ github.workspace }}/src
+      STAGE_SHA256: ${{ needs.prepare.outputs.stage_sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-stage
+          path: ${{ runner.temp }}/compat-stage
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: compatibility-site
+          path: ${{ runner.temp }}/compat-site
+      - name: Revalidate source, release and publication floor
+        run: python3 -m tools.compatibility.publication predeploy --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --site "$RUNNER_TEMP/compat-site"
+      - id: deploy
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
+      - name: Read back the deployed generation
+        run: python3 -m tools.compatibility.publication readback --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --site "$RUNNER_TEMP/compat-site"

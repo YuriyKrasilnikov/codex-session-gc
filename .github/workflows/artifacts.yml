@@ -2,10 +2,13 @@ name: Qualified native and installed artifacts
 
 on:
   pull_request:
+    paths-ignore:
+      - compatibility/**
   push:
     branches: [main]
     paths-ignore:
       - src/codex_session_gc/compatibility/support.json
+      - compatibility/**
   workflow_dispatch:
     inputs:
       mode:
