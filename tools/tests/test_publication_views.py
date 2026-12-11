@@ -128,7 +128,12 @@ def test_released_exact_consumer_produces_one_paired_view(
             assembly,
             "b" * 40,
         )
-    assert json.loads(badge)["message"] == f"{VERSION} / 0.177.1"
+    assert json.loads(badge) == {
+        "schemaVersion": 1,
+        "label": "Codex",
+        "message": "0.177.1",
+        "color": "blue",
+    }
     assert b"refs/tags/rust-v0.177.1" in page
     assert b"Selected consumer." in page
 
@@ -148,7 +153,12 @@ def test_same_version_without_matching_manifest_is_unassessed(
             assembly,
             "b" * 40,
         )
-    assert json.loads(badge)["message"] == f"{VERSION} / —"
+    assert json.loads(badge) == {
+        "schemaVersion": 1,
+        "label": "Codex",
+        "message": "—",
+        "color": "lightgrey",
+    }
     assert b"No assessment for this release." in page
     assert b"refs/tags/rust-v0.177.1" not in page
 
@@ -178,10 +188,12 @@ def test_generation_binds_exact_static_objects(
         site / "compatibility/snapshots" / catalog.sha256 / "catalog.json"
     ).read_bytes() == catalog.raw
     assert (site / "compatibility/publications/123/2/catalog.sigstore.json").read_bytes() == bundle
-    assert (
-        json.loads((site / "compatibility/badge.json").read_bytes())["message"]
-        == f"{VERSION} / 0.177.1"
-    )
+    assert json.loads((site / "compatibility/badge.json").read_bytes()) == {
+        "schemaVersion": 1,
+        "label": "Codex",
+        "message": "0.177.1",
+        "color": "blue",
+    }
 
 
 def test_readback_rejects_mixed_generations(

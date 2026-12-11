@@ -146,7 +146,7 @@ def render_views(  # noqa: C901, PLR0912
     latest: ReleasedAssembly,
     publisher_source: str,
 ) -> tuple[bytes, bytes]:
-    """Render a paired badge and full released-consumer matrix without mutating inputs.
+    """Render the Codex version badge and the full released-consumer matrix.
 
     Each assembly must already have passed provenance verification. The caller is
     responsible for resolving `latest` from GitHub's current stable release and
@@ -209,8 +209,8 @@ def render_views(  # noqa: C901, PLR0912
     target = ".".join(str(n) for n in max(versions)) if versions else "—"
     badge = {
         "schemaVersion": 1,
-        "label": "GC / Codex",
-        "message": f"{latest.release.version} / {target}",
+        "label": "Codex",
+        "message": target,
         "color": "blue" if versions else "lightgrey",
     }
     rows: list[str] = []
@@ -258,8 +258,8 @@ def _document(catalog: Catalog, badge: dict[str, object], rows: list[str]) -> st
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         "<title>Compatibility</title></head><body><h1>Compatibility</h1>"
-        f"<p>Catalog revision {_esc(catalog.revision)}; "
-        f"latest GC / Codex: {_esc(badge['message'])}.</p>"
+        f"<p>Catalog revision {_esc(catalog.revision)}. "
+        f"Latest supported Codex version {_esc(badge['message'])}.</p>"
         "<p>These are scoped assessments for exact versions. The record and its "
         "conditions remain authoritative.</p>"
         "<table><thead><tr><th>GC</th><th>Manifest</th><th>Producer ref</th>"

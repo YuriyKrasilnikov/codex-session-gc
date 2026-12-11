@@ -1,6 +1,6 @@
 # codex-session-gc
 
-[![GC / Codex compatibility](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2FYuriyKrasilnikov.github.io%2Fcodex-session-gc%2Fcompatibility%2Fbadge.json&query=%24.message&label=GC%20%2F%20Codex&color=blue)](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
+[![Codex](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2FYuriyKrasilnikov.github.io%2Fcodex-session-gc%2Fcompatibility%2Fbadge.json&query=%24.message&label=Codex&color=blue)](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
 [![Tested on Ubuntu 26.04 x86_64](https://img.shields.io/badge/tested-Ubuntu%2026.04%20x86__64-E95420)](docs/compatibility.md)
 [![Python CI](https://github.com/YuriyKrasilnikov/codex-session-gc/actions/workflows/python.yml/badge.svg?branch=main&event=push)](https://github.com/YuriyKrasilnikov/codex-session-gc/actions/workflows/python.yml?query=branch%3Amain+event%3Apush)
 
@@ -17,8 +17,9 @@ not a fixed retention policy.
 
 Explicit support commands check signed compatibility data, select an assessment
 for an installation, inspect the saved selection offline, or reset it to the
-bundled assessment. The paired badge shows the latest released GC and its newest
-exact supported Codex target; the compatibility page lists the full assessed set. The compatibility view separates a configured MCP command
+bundled assessment. The Codex badge shows the latest supported Codex version for
+the latest released GC. The compatibility page lists the assessed versions and
+conditions. The installed compatibility view separates a configured MCP command
 from the server actually responding on a connection. An assessment is advisory;
 it does not authorize cleanup or install a new GC release.
 

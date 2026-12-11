@@ -521,13 +521,11 @@ remains unknown/protected; this does not claim a complete Guardian lifecycle.
 
 ### Compatibility badge and matrix
 
-The paired README badge and the compatibility matrix are generated from the same
-catalog. The badge pairs the latest released GC distribution with its greatest
-exact supported stable Codex target; the matrix lists the full assessed set and
-withdrawals. A dash indicates that the selected GC release has no matching
-positive assessment. Cached displays can lag publication, so inspect the catalog
-and its observation time when freshness matters. Neither display authorizes
-cleanup.
+The README badge shows the latest supported stable Codex version for the latest
+GC release. The compatibility matrix lists all assessed versions and withdrawals.
+A dash indicates that the latest GC release has no matching positive assessment.
+Inspect the catalog and its observation time when freshness matters because
+cached displays can lag publication. Cleanup still requires its own confirmation.
 
 ## Current validation boundaries
 
