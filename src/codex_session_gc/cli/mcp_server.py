@@ -10,13 +10,15 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable  # noqa: TC003
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict, Unpack
 
 import anyio
 from mcp.server import MCPServer
@@ -31,7 +33,11 @@ from codex_session_gc.cli.mcp_capability import McpCapability
 from codex_session_gc.cli.policy_preview import preview_policy as evaluate_policy
 from codex_session_gc.cli.storage_service import StorageService
 from codex_session_gc.cli.summary_display import cwd_label
-from codex_session_gc.compatibility.observation import ImportedSupport
+from codex_session_gc.compatibility.observation import (
+    BundledSupport,
+    ImportedSupport,
+    SupportSelection,
+)
 from codex_session_gc.domain import ArchiveState, ExactIds, ThreadId
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
 from codex_session_gc.execution.confirmed_declaration import ReviewedSelection, create_declaration
@@ -41,7 +47,9 @@ from codex_session_gc.execution.keep_store import read_kept_threads
 from codex_session_gc.execution.physical_manifest import decode_targets
 from codex_session_gc.execution.selection_provenance import reviewed_associations
 from codex_session_gc.execution.timing import TimingObserver, observe, worker_wakeup
+from codex_session_gc.installation.activation import resolve_support_context
 from codex_session_gc.installation.model import InstallLayout
+from codex_session_gc.installation.read_budget import ReadBudget
 from codex_session_gc.inventory.catalogue import SessionEntry, read_session_catalogue
 from codex_session_gc.inventory.query import (
     CatalogueIndex,
@@ -70,6 +78,14 @@ class SupportScope:
         """Require an absolute application layout and one installation identity."""
         if type(self.layout) is not InstallLayout or type(self.installation_id) is not uuid.UUID:
             raise ValueError("A support scope requires an installation layout and UUID.")
+
+
+class StatusStartupOptions(TypedDict, total=False):
+    """Optional local startup scope; never supplied by MCP clients."""
+
+    support_scope: SupportScope | None
+    codex: Path | None
+    mcp_name: str | None
 
 
 def _text(value: str) -> str:
@@ -236,13 +252,29 @@ class CatalogueService(CatalogueObservation):
         receipts: Path | None = None,
         *,
         capability: McpCapability = McpCapability.CLEANUP,
-        support_scope: SupportScope | None = None,
+        **options: Unpack[StatusStartupOptions],
     ) -> None:
         """Bind all tools to the startup home, never client-supplied paths."""
         super().__init__(home)
         self.gc_version = __version__
+        self.instance_started_at = datetime.now(UTC).isoformat()
+        support_scope = options.get("support_scope")
+        codex = options.get("codex")
+        mcp_name = options.get("mcp_name")
+        explicit = (
+            None if support_scope is None else (support_scope.layout, support_scope.installation_id)
+        )
+        self.support_context = resolve_support_context(
+            explicit, ReadBudget(512 * 1024 * 1024, time.monotonic() + 30)
+        )
         self.capability = McpCapability(capability)
         self.support_scope = support_scope
+        selected_codex = str(codex) if codex is not None else shutil.which("codex")
+        self.codex = (
+            None if selected_codex is None else Path(selected_codex).expanduser().absolute()
+        )
+        self.mcp_name = mcp_name
+        self.codex_origin = "explicit path" if codex is not None else "invocation PATH"
         self.helper_reason = helper.reason if isinstance(helper, HelperDiscovery) else None
         if isinstance(helper, HelperDiscovery):
             helper = helper.path
@@ -303,34 +335,58 @@ class CatalogueService(CatalogueObservation):
         )
 
     async def compatibility_status(
-        self, record_sha256: str | None = None, context_sha256: str | None = None
+        self,
+        record_sha256: str | None = None,
+        context_sha256: str | None = None,
+        source: Literal["configured", "bundled"] = "configured",
     ) -> dict[str, Any]:
-        """Observe compatibility; omit both digests for the bundled support record.
-
-        Imported records require both digests and a locally configured startup scope.
-        The result does not grant cleanup authority.
-        """
-        if record_sha256 is None and context_sha256 is None:
-            report = await asyncio.to_thread(
-                diagnostics.inspect_compatibility, self.home, self.operations.helper
-            )
-        else:
-            if record_sha256 is None or context_sha256 is None or self.support_scope is None:
-                raise ValueError(
-                    "Both support identities and a startup support scope are required."
-                )
+        """Observe the server's fixed scope without granting cleanup authority."""
+        if (record_sha256 is None) != (context_sha256 is None):
+            raise ValueError("Both support identities are required together.")
+        if source not in ("configured", "bundled") or (
+            source == "bundled" and record_sha256 is not None
+        ):
+            raise ValueError("Bundled support cannot be combined with exact identities.")
+        selection: SupportSelection | None = BundledSupport() if source == "bundled" else None
+        if record_sha256 is not None and context_sha256 is not None:
+            context = self.support_context.context
+            if context is None:
+                raise ValueError("Exact identities require a resolved startup support scope.")
             selection = ImportedSupport(
-                self.support_scope.layout,
-                self.support_scope.installation_id,
-                record_sha256,
-                context_sha256,
+                context.layout, context.installation_id, record_sha256, context_sha256
             )
-            report = await asyncio.to_thread(
-                diagnostics.inspect_selected_compatibility,
+        response = {
+            "gc_version": self.gc_version,
+            "instance_started_at": self.instance_started_at,
+            "home": str(self.home),
+            "helper": str(self.operations.helper) if self.operations.helper else None,
+            "support_scope": None
+            if self.support_context.context is None
+            else {
+                "installation_id": str(self.support_context.context.installation_id),
+                "install_dir": str(self.support_context.context.layout.base),
+            },
+        }
+        report = await diagnostics.observe_runtime_status(
+            diagnostics.StatusRequest(
                 self.home,
                 self.operations.helper,
                 selection,
-            )
+                codex=self.codex,
+                mcp_name=self.mcp_name,
+                resolve_codex_from_path=False,
+                codex_origin=self.codex_origin,
+                selection_source="explicit_bundled"
+                if source == "bundled"
+                else "imported"
+                if selection is not None
+                else "absent_bundled",
+                support_context=self.support_context.context,
+                context_state=self.support_context.status,
+            ),
+            diagnostics.RuntimeContext("mcp", response),
+            lambda: False,
+        )
         result = asdict(report)
         result["gc_version"] = self.gc_version
         if self.helper_reason is not None and self.operations.helper is None:
@@ -601,7 +657,40 @@ class CatalogueService(CatalogueObservation):
 
     async def cleanup_status(self, operation_id: str) -> dict[str, Any]:
         """Read the saved operation receipt without dispatch or fresh history observation."""
-        return await asyncio.to_thread(self.operations.status, operation_id)
+        context = self.support_context.context
+        installation = (
+            None
+            if context is None
+            else (
+                context.layout,
+                context.installation_id,
+                ReadBudget(512 * 1024 * 1024, time.monotonic() + 30),
+            )
+        )
+        report = await asyncio.to_thread(
+            self.operations.status, operation_id, original_installation=installation
+        )
+        if report.get("original_consumer") == "verified":
+            launcher = report.get("original_consumer_launcher")
+            report["actions"] = [
+                asdict(
+                    diagnostics.StatusAction(
+                        "inspect_original_consumer",
+                        "Inspect with original consumer",
+                        enabled=True,
+                        reason=(
+                            "This installation matched the recorded profile and helper identity."
+                        ),
+                        argv=(launcher,) if isinstance(launcher, str) else None,
+                    )
+                )
+            ]
+        elif report.get("original_consumer") == "unavailable_or_ambiguous":
+            report["original_consumer_detail"] = (
+                "Original installation identity is unavailable or did not match; retain and "
+                "identify the original consumer before inspecting version-specific effects."
+            )
+        return report
 
     async def reconcile_cleanup(self, operation_id: str) -> dict[str, Any]:
         """Observe saved intents and write reconciliation evidence; never dispatch delete."""
@@ -656,7 +745,7 @@ def create_server(
     receipts: Path | None = None,
     *,
     capability: McpCapability = McpCapability.CLEANUP,
-    support_scope: SupportScope | None = None,
+    **options: Unpack[StatusStartupOptions],
 ) -> MCPServer[Any]:
     """Expose browsing and the shared confirmed operation over official SDK stdio."""
     service = CatalogueService(
@@ -664,7 +753,7 @@ def create_server(
         helper,
         receipts,
         capability=capability,
-        support_scope=support_scope,
+        **options,
     )
 
     @asynccontextmanager
@@ -767,7 +856,7 @@ def run(
     receipts: Path | None = None,
     *,
     capability: McpCapability = McpCapability.CLEANUP,
-    support_scope: SupportScope | None = None,
+    **options: Unpack[StatusStartupOptions],
 ) -> int:
     """Serve MCP on stdio; stdout is reserved for protocol messages."""
     capability = McpCapability(capability)
@@ -779,7 +868,7 @@ def run(
         selected,
         receipts,
         capability=capability,
-        support_scope=support_scope,
+        **options,
     ).run("stdio")
     return 0
 
@@ -791,6 +880,8 @@ if __name__ == "__main__":
     parser.add_argument("--receipt-dir", type=Path)
     parser.add_argument("--support-install-dir", type=Path)
     parser.add_argument("--support-installation-id", type=uuid.UUID)
+    parser.add_argument("--codex", type=Path)
+    parser.add_argument("--mcp-name")
     parser.add_argument(
         "--read-only",
         action="store_const",
@@ -818,5 +909,7 @@ if __name__ == "__main__":
             arguments.receipt_dir,
             capability=arguments.capability,
             support_scope=scope,
+            codex=arguments.codex,
+            mcp_name=arguments.mcp_name,
         )
     )

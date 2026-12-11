@@ -9,6 +9,7 @@ import json
 import os
 import re
 import stat
+import sys
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 from enum import StrEnum
@@ -16,8 +17,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NoReturn
 from uuid import UUID, uuid4
 
+import codex_session_gc
 from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES, parse_manifest
-from codex_session_gc.installation.model import CompletedInstallation, InstallBinding
+from codex_session_gc.installation.model import CompletedInstallation, InstallBinding, InstallLayout
 from codex_session_gc.installation.payload import _wheel_binding
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.installation.transaction import (
@@ -33,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from codex_session_gc.installation.helper_observation import HelperObservation
-    from codex_session_gc.installation.model import InstallLayout
     from codex_session_gc.installation.read_budget import ReadBudget
 
 
@@ -589,3 +590,91 @@ def mcp_argv(
             "--support-installation-id",
             str(installation_id),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class SupportContext:
+    """A completed installation to which a support choice belongs."""
+
+    layout: InstallLayout
+    installation_id: UUID
+    binding: InstallBinding
+    release: Path
+    consumer_version: str
+
+
+@dataclass(frozen=True, slots=True)
+class SupportContextResolution:
+    """Result of locating the installation used for a support choice."""
+
+    status: str
+    context: SupportContext | None
+    detail: str
+
+
+_SUPPORT_RECEIPT_LIMIT = 100
+
+
+def _running_support_context(budget: ReadBudget) -> SupportContextResolution:
+    prefix = Path(sys.prefix)
+    if prefix.name != "venv" or prefix.parent.parent.name != "releases":
+        return SupportContextResolution(
+            "unmanaged", None, "Running interpreter is not in a managed release."
+        )
+    root = prefix.parent
+    origin = Path(codex_session_gc.__file__).resolve(strict=True)
+    if not origin.is_relative_to(prefix.resolve(strict=True)):
+        return SupportContextResolution(
+            "unmanaged", None, "Running package is outside the managed environment."
+        )
+    layout = InstallLayout(root.parent.parent)
+    _owned_directory(layout.base)
+    _owned_directory(layout.receipts)
+    matches: list[SupportContext] = []
+    with os.scandir(layout.receipts) as entries:
+        for count, entry in enumerate(entries, 1):
+            budget.check()
+            if count > _SUPPORT_RECEIPT_LIMIT:
+                _fail("Installation receipt enumeration exceeds its bound.")
+            path = layout.receipts / entry.name
+            data = _validate_receipt(layout, path, budget)
+            if data["state"] != "completed" or data["release"] != str(root):
+                continue
+            identifier = UUID(str(data["installation_id"]))
+            with completed_installation(layout, identifier, budget=budget) as found:
+                if found.release == root:
+                    matches.append(
+                        SupportContext(layout, identifier, found.binding, found.release, root.name)
+                    )
+    if len(matches) == 1:
+        return SupportContextResolution("resolved", matches[0], "Running managed installation.")
+    if len(matches) > 1:
+        return SupportContextResolution(
+            "ambiguous", None, "Multiple completed receipts match the running release."
+        )
+    return SupportContextResolution(
+        "unmanaged", None, "No completed receipt matches the running release."
+    )
+
+
+def resolve_support_context(
+    explicit: tuple[InstallLayout, UUID] | None, budget: ReadBudget
+) -> SupportContextResolution:
+    """Resolve an explicit installation or the running managed environment.
+
+    The active launcher is deliberately not involved in inference.
+    """
+    try:
+        budget.check()
+        if explicit is None:
+            return _running_support_context(budget)
+        layout, identifier = explicit
+        if type(layout) is not InstallLayout or type(identifier) is not UUID:
+            _fail("Invalid explicit installation identity.")
+        with completed_installation(layout, identifier, budget=budget) as found:
+            context = SupportContext(
+                layout, identifier, found.binding, found.release, found.release.name
+            )
+        return SupportContextResolution("resolved", context, "Explicit completed installation.")
+    except (ActivationError, InstallationError, OSError, ValueError, TypeError) as error:
+        return SupportContextResolution("unavailable", None, str(error))

@@ -38,6 +38,10 @@ class InstallationError(Exception):
     """Installation was refused or failed without activating a version."""
 
 
+class InstallationBusyError(InstallationError):
+    """Another operation currently owns the installation lock."""
+
+
 def _fail(message: str) -> NoReturn:
     raise InstallationError(message)
 
@@ -73,7 +77,7 @@ def installation_lock(layout: InstallLayout) -> Iterator[None]:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             message = "Another installation owns the lock."
-            raise InstallationError(message) from error
+            raise InstallationBusyError(message) from error
         yield
     finally:
         os.close(fd)
