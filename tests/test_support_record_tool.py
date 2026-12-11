@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,17 @@ from pathlib import Path
 import pytest
 
 from tools import support_record
+
+
+def test_signing_subject_preserves_exact_source_bytes(tmp_path: Path) -> None:
+    """The support-only assembly signs the source record without wrapping or rewriting it."""
+    output = tmp_path / "support-subject.json"
+    digest, size = support_record.prepare_support_record(output)
+    raw = Path("src/codex_session_gc/compatibility/support.json").read_bytes()
+    if output.read_bytes() != raw or digest != hashlib.sha256(raw).hexdigest() or size != len(raw):
+        pytest.fail("Support signing subject changed source bytes")
+    with pytest.raises(FileExistsError):
+        support_record.prepare_support_record(output)
 
 
 def _source(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, bytes]:

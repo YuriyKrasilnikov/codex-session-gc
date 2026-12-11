@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import json
 import sys
-from pathlib import Path
+from importlib.resources import files
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,10 +18,10 @@ from codex_session_gc.compatibility import intake
 from codex_session_gc.compatibility.store import SupportStoreError, promote_support, read_support
 from codex_session_gc.installation import provenance
 from tests.test_installation_activation import _setup
-from tools.support_record import prepare_support_record
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
     from uuid import UUID
 
     from codex_session_gc.installation.model import InstallLayout
@@ -31,7 +31,7 @@ def _fixture(
     tmp_path: Path,
 ) -> tuple[InstallLayout, UUID, Path, ArtifactIdentity, SourceIdentity, Path]:
     layout, identifier, _, _ = _setup(tmp_path)
-    raw = Path("src/codex_session_gc/compatibility/support.json").read_bytes()
+    raw = files("codex_session_gc.compatibility").joinpath("support.json").read_bytes()
     artifact = tmp_path / "support.json"
     artifact.write_bytes(raw)
     identity = ArtifactIdentity(hashlib.sha256(raw).hexdigest(), len(raw))
@@ -90,17 +90,6 @@ def test_missing_receipt_and_tampered_content_refuse(tmp_path: Path) -> None:
             read_support(layout, identifier, identity.sha256, receipt.context_sha256)
 
     asyncio.run(run())
-
-
-def test_signing_subject_preserves_exact_source_bytes(tmp_path: Path) -> None:
-    """The support-only assembly signs the source record without wrapping or rewriting it."""
-    output = tmp_path / "support-subject.json"
-    digest, size = prepare_support_record(output)
-    raw = Path("src/codex_session_gc/compatibility/support.json").read_bytes()
-    if output.read_bytes() != raw or digest != hashlib.sha256(raw).hexdigest() or size != len(raw):
-        pytest.fail("Support signing subject changed source bytes")
-    with pytest.raises(FileExistsError):
-        prepare_support_record(output)
 
 
 def test_explicit_intake_checks_metadata_before_acquisition(
