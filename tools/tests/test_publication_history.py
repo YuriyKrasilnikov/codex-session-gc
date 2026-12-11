@@ -32,6 +32,7 @@ class _Transport:
         self, url: str, *, limit: int, deadline: float, sink: Callable[[bytes], None]
     ) -> None:
         assert deadline > 0
+        value: dict[str, object]
         if "/actions/workflows/" in url:
             event = "workflow_dispatch" if "event=workflow_dispatch" in url else "push"
             number = 2 if event == "workflow_dispatch" else 1

@@ -19,7 +19,7 @@ from codex_session_gc.installation.provenance import (
     REPOSITORY,
     VERIFIER_OUTPUT_LIMIT,
 )
-from tools.compatibility.publication_candidate import _read
+from tools.compatibility.publication_candidate import _identity, _read
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -168,7 +168,7 @@ def _archive_identity(archive: Path) -> ArtifactIdentity:
             raise AssemblyRunError(msg)
         digest = hashlib.file_digest(source, "sha256").hexdigest()
         after = os.fstat(source.fileno())
-    if before != after:
+    if _identity(before) != _identity(after):
         msg = "Assembly archive changed during observation."
         raise AssemblyRunError(msg)
     return ArtifactIdentity(digest, before.st_size)

@@ -8,7 +8,7 @@ import copy
 import hashlib
 import json
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -40,8 +40,8 @@ def _require(condition: object, message: str) -> None:
         pytest.fail(message)
 
 
-def _fixture() -> tuple[dict, bytes]:
-    record = _record()
+def _fixture() -> tuple[dict[str, Any], bytes]:
+    record = cast("dict[str, Any]", _record())
     record["target"]["repository"] = "openai/codex"
     record["target"]["source"]["ref"] = "refs/tags/rust-v0.177.1"
     raw = json.dumps(record, sort_keys=True).encode()
@@ -154,7 +154,7 @@ def test_exact_consumer_target_and_record_binding() -> None:
         ),
     ],
 )
-def test_refuse_invalid_catalog(mutate: Callable) -> None:
+def test_refuse_invalid_catalog(mutate: Callable[[dict[str, Any]], None]) -> None:
     """Refuse invalid catalog."""
     document, _ = _fixture()
     mutate(document)

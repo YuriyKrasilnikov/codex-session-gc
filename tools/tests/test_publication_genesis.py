@@ -14,6 +14,7 @@ from codex_session_gc.installation.download import HttpNotFoundError
 from codex_session_gc.installation.process import OwnedProcessError, ProcessFailure
 from tests.test_compatibility_catalog import _fixture, _parse
 from tools.compatibility import publication_genesis
+from tools.compatibility.publication_candidate import load_candidate
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -58,7 +59,7 @@ def test_only_exact_manual_genesis_with_authenticated_site_and_public_history(
         command: list[str],
         *,
         cwd: Path,
-        environment: dict,
+        environment: dict[str, str],
         limits: object,
     ) -> bytes:
         assert command == [
@@ -129,7 +130,7 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
 
     document, record = _fixture()
     _write(tmp_path, document, record)
-    catalog, _ = publication.load_candidate(tmp_path, None)
+    catalog, _ = load_candidate(tmp_path, None)
     monkeypatch.setattr(publication, "GENESIS_SHA256", catalog.sha256)
     deployments: list[str] = []
     genesis_checks: list[object] = []

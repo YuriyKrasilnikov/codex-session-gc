@@ -32,6 +32,21 @@ def _directory(path: Path) -> None:
         raise PublicationInputError(msg)
 
 
+def _identity(info: os.stat_result) -> tuple[int, ...]:
+    """Retain identity and change indicators without treating reads as writes."""
+    return (
+        info.st_dev,
+        info.st_ino,
+        info.st_mode,
+        info.st_nlink,
+        info.st_uid,
+        info.st_gid,
+        info.st_size,
+        info.st_mtime_ns,
+        info.st_ctime_ns,
+    )
+
+
 def _read(path: Path, maximum: int) -> bytes:
     if path.is_symlink() or not path.is_file():
         msg = "Publication input is absent or is not a regular file."
@@ -44,7 +59,7 @@ def _read(path: Path, maximum: int) -> bytes:
             raise PublicationInputError(msg)
         raw = stream.read(maximum + 1)
         after = os.fstat(stream.fileno())
-    if info != after or len(raw) != info.st_size:
+    if _identity(info) != _identity(after) or len(raw) != info.st_size:
         msg = "Publication input changed during observation."
         raise PublicationInputError(msg)
     return raw

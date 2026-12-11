@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-# ruff: noqa: D100, D103, S101, SLF001, PLC0415, ARG001, ANN202, PLR0913, PLR0917, ASYNC240
+# ruff: noqa: D100, D103, S101, SLF001, PLC0415, ARG001, PLR0913, PLR0917, ASYNC240
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ import io
 import json
 import tarfile
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from codex_session_gc.artifacts import ArtifactIdentity, SourceIdentity
-from codex_session_gc.compatibility.catalog import parse_catalog
+from codex_session_gc.compatibility.catalog import Catalog, parse_catalog
 from codex_session_gc.installation import provenance
 from codex_session_gc.installation.discovery import Release
 from tests.test_compatibility_catalog import _fixture
@@ -24,12 +25,20 @@ from tools.compatibility.publication_admission import (
 )
 from tools.compatibility.publication_files import write_generation
 from tools.compatibility.publication_readback import BASE, ReadbackError, readback_generation
-from tools.compatibility.publication_views import ReleasedAssembly, prove_assembly, render_views
+from tools.compatibility.publication_views import (
+    ProvenAssembly,
+    ReleasedAssembly,
+    prove_assembly,
+    render_views,
+)
+
+if TYPE_CHECKING:
+    from codex_session_gc.installation.provenance import VerifiedArtifact
 
 
 async def _candidate_async(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[ReleasedAssembly, str, dict]:
+) -> tuple[ReleasedAssembly, str, dict[str, str]]:
     source_raw = _bundle()
     output = io.BytesIO()
     with (
@@ -85,11 +94,11 @@ async def _candidate_async(
 
 def _candidate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[ReleasedAssembly, str, dict]:
+) -> tuple[ReleasedAssembly, str, dict[str, str]]:
     return asyncio.run(_candidate_async(tmp_path, monkeypatch))
 
 
-def _catalog_fixture(manifest: str, execution: dict) -> tuple[dict, bytes]:
+def _catalog_fixture(manifest: str, execution: dict[str, str]) -> tuple[dict[str, Any], bytes]:
     document, raw = _fixture()
     record = json.loads(raw)
     record["execution"] = execution
@@ -273,7 +282,14 @@ def test_prepare_finalize_predeploy_rechecks_site(
         run_attempt: int | None,
         publication_run_id: int,
         publication_run_attempt: int,
-    ):
+    ) -> tuple[
+        Catalog,
+        dict[str, bytes],
+        tuple[ProvenAssembly, ...],
+        ReleasedAssembly,
+        list[ProvenAssembly],
+        dict[str, object],
+    ]:
         work = scratch / "synthetic"
         work.mkdir()
         assembly, manifest, execution = await _candidate_async(work, monkeypatch)
@@ -308,7 +324,7 @@ def test_prepare_finalize_predeploy_rechecks_site(
         *,
         trusted_gh: Path,
         seconds: float,
-    ):
+    ) -> VerifiedArtifact:
         assert bundle_path.read_bytes() == b'{"mediaType":"synthetic"}'
         assert seconds > 0
         expected = verification.artifact  # type: ignore[attr-defined]
@@ -334,7 +350,9 @@ def test_prepare_finalize_predeploy_rechecks_site(
     async def fake_check(*_args: object) -> None:
         return None
 
-    async def fake_observe(*_args: object, **_kwargs: object):
+    async def fake_observe(
+        *_args: object, **_kwargs: object
+    ) -> tuple[None, None, None, None, dict[str, object], None, None, None]:
         return None, None, None, None, observations, None, None, None
 
     monkeypatch.setattr(publication, "_prepare", fake_prepare)

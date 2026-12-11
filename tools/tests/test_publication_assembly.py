@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 from typing import TYPE_CHECKING
 
 import pytest
@@ -102,7 +103,7 @@ def test_standard_gh_uses_fixed_run_and_bundle_names(
     calls = []
 
     async def fake_owned(
-        command: list[str], *, cwd: Path, environment: dict, limits: object
+        command: list[str], *, cwd: Path, environment: dict[str, str], limits: object
     ) -> bytes:
         assert limits is not None
         assert token not in command
@@ -127,6 +128,8 @@ def test_standard_gh_uses_fixed_run_and_bundle_names(
             token=token,
             limits=limits,
         )
+        archive_info = archive.stat()
+        os.utime(archive, ns=(1_000_000_000, archive_info.st_mtime_ns))
         identity, bundle, bundle_identity = await publication_assembly.download_assembly_bundle(
             archive, bundle_dir, trusted_gh=tmp_path / "gh", token=token, limits=limits
         )
@@ -149,7 +152,7 @@ def test_windows_bundle_name_is_not_accepted_on_linux(
     destination.mkdir()
 
     async def fake_owned(
-        command: list[str], *, cwd: Path, environment: dict, limits: object
+        command: list[str], *, cwd: Path, environment: dict[str, str], limits: object
     ) -> bytes:
         assert command[1:3] == ["attestation", "download"]
         assert environment["GH_TOKEN"]
