@@ -8,6 +8,7 @@ import asyncio
 import contextlib
 import hashlib
 import os
+import re
 import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, NoReturn, Protocol
@@ -57,6 +58,26 @@ def _fail(message: str) -> NoReturn:
     raise DownloadError(message)
 
 
+def _compatibility_api_path(path: str, query: str) -> bool:
+    """Admit only the publisher's fixed repository metadata routes."""
+    base = "/repos/YuriyKrasilnikov/codex-session-gc"
+    run_path = rf"{re.escape(base)}/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*(/jobs)?"
+    if re.fullmatch(run_path, path) is not None:
+        return (
+            query in ("per_page=100", "per_page=100&page=1")
+            if path.endswith("/jobs")
+            else not query
+        )
+    if path == f"{base}/git/ref/heads/main":
+        return not query
+    if path == f"{base}/actions/workflows/compatibility.yml/runs":
+        return query in (
+            "branch=main&event=push&status=success&per_page=1",
+            "branch=main&event=workflow_dispatch&status=success&per_page=1",
+        )
+    return path == f"{base}/deployments" and query == "environment=github-pages&per_page=3"
+
+
 def _target(
     url: str, *, purpose: Literal["installer", "compatibility"] = "installer"
 ) -> tuple[str, str]:
@@ -79,15 +100,16 @@ def _target(
     ):
         _fail("Release URL is outside the trusted HTTPS hosts.")
     if purpose == "compatibility":
-        prefixes = {
-            "api.github.com": "/repos/YuriyKrasilnikov/codex-session-gc/actions/runs/",
-            "yuriykrasilnikov.github.io": "/codex-session-gc/compatibility/",
-            "raw.githubusercontent.com": "/YuriyKrasilnikov/codex-session-gc/",
-        }
-        if not parsed.path.startswith(prefixes[parsed.hostname]) or (
-            parsed.hostname != "api.github.com" and parsed.query
-        ):
-            _fail("Compatibility URL is outside the fixed project paths.")
+        if parsed.hostname == "api.github.com":
+            if not _compatibility_api_path(parsed.path, parsed.query):
+                _fail("Compatibility URL is outside the fixed project paths.")
+        else:
+            prefixes = {
+                "yuriykrasilnikov.github.io": "/codex-session-gc/compatibility/",
+                "raw.githubusercontent.com": "/YuriyKrasilnikov/codex-session-gc/",
+            }
+            if not parsed.path.startswith(prefixes[parsed.hostname]) or parsed.query:
+                _fail("Compatibility URL is outside the fixed project paths.")
     target = parsed.path + ("?" + parsed.query if parsed.query else "")
     try:
         target.encode("ascii")
@@ -226,6 +248,7 @@ class HttpsTransport:
                 limit=_CHUNK + 1,
                 ssl_shutdown_timeout=5,
             )
+            consumed = False
             try:
                 writer.write(
                     (
@@ -252,10 +275,14 @@ class HttpsTransport:
                 if code != success:
                     _fail(f"HTTPS request returned status {code}.")
                 await _body(reader, headers, limit, sink)
+                consumed = True
                 return
             finally:
-                writer.close()
-                await writer.wait_closed()
+                if consumed:
+                    writer.close()
+                    await writer.wait_closed()
+                else:
+                    writer.transport.abort()
         _fail("Too many HTTPS redirects.")
 
 
