@@ -862,7 +862,9 @@ def test_candidate_review_shows_saved_origin_or_unavailability(
                 if pin_state == "bundled"
                 else {"kind": "unavailable", "detail": "Pin could not be read."}
             )
-            _require(details["selection_origin_at_check"] == expected, "Saved origin was not shown.")
+            _require(
+                details["selection_origin_at_check"] == expected, "Saved origin was not shown."
+            )
             _require(
                 screen.query_one("#support-use", Button).disabled == (pin_state == "unavailable"),
                 "The saved selection availability did not control approval.",
