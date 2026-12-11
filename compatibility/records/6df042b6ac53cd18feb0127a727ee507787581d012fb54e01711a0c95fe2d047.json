@@ -1,0 +1,97 @@
+{
+  "conditions": [
+    {
+      "description": "Selected work is technically stopped in the observed local persistent stock workflows. Cleanup holds maintenance and complete root and actual spawn-descendant writer ownership through fresh validation. Independent work may continue."
+    },
+    {
+      "description": "Related selected-thread metadata updates and dependency-reference publication, including a new fork history reference, must finish before cleanup. Acquiring a writer guard does not independently certify their completion."
+    },
+    {
+      "description": "The selected rollout locations and every affected database and log location use the qualified local filesystem and cooperative writer and SQLite locks."
+    },
+    {
+      "description": "No NFS or cross-host filesystem behavior is covered, and no offline database cutover or arbitrary operator replacement may run concurrently."
+    },
+    {
+      "description": "A catalogue activity label, age or a writer-lock observation alone does not certify quiescence; exact native ownership and fresh execution checks remain required."
+    },
+    {
+      "description": "This scoped assessment does not certify historical-body integrity, a complete Core lifecycle, generic Rust equivalence or the source and signature of an observed producer binary."
+    },
+    {
+      "description": "This record does not establish producer binary identity, verify its own origin, prove current quiescence or authorize a cleanup operation."
+    },
+    {
+      "description": "The actual producer and helper use matching qualified roots for the state database, companion databases, logs and selected rollout locations. Neither this record nor the helper request independently observes that the producer uses those locations."
+    },
+    {
+      "description": "Ordinary cache, plugin, process and output paths do not alias selected storage locations."
+    },
+    {
+      "description": "Applies only to stopped selected local persistent work on qualified Linux x86_64. Derived turn metadata cache and separate Guardian V3 storage are outside declared effects."
+    },
+    {
+      "description": "The assessment covers the stated stopped-work scope only. Cleanup while selected metadata or reference publication is pending, and the complete producer cancellation lifecycle, are outside the assessment."
+    },
+    {
+      "description": "Stock producer cases used a scripted local provider; V1 legacy, V2 legacy and V2 paginated cases exercised stopped selected-child cleanup. Fixture-based native cases and earlier producer observations have their separately stated scope."
+    },
+    {
+      "description": "Separate Guardian V3 storage and specialized Guardian owner policy, live realtime transport, and actual rollback materialization or migration are outside this assessment."
+    },
+    {
+      "description": "The derived turn metadata cache is outside cleanup effects; cached steering text, local image paths and search metadata may remain."
+    },
+    {
+      "description": "The full automated source comparison remains incomplete. This scoped assessment does not establish complete source equivalence or certify a particular installed GC distribution; distribution acceptance is separate."
+    }
+  ],
+  "coverage_complete": true,
+  "coverage_gaps": [],
+  "execution": {
+    "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+    "native_inputs_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde",
+    "profile_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b"
+  },
+  "record_version": 1,
+  "report_sha256": "5bd393ad81c9fe3ed513439bb5fa30a5c8353300d308ebeafc1648269f1414c7",
+  "review": {
+    "source": "Independent comparison of the three recorded 0.177.1 stock outcomes, the qualified helper and profile identities, and the stated stopped-work boundary.",
+    "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.1 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope."
+  },
+  "source_origin": {
+    "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.1 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope.",
+    "source": "https://github.com/openai/codex/tree/68bee04c62461278e97c4b88a9b04770aaa8539b"
+  },
+  "status": "supported_within_scope",
+  "target": {
+    "observed_binary_sha256": "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40",
+    "repository": "openai/codex",
+    "source": {
+      "commit": "68bee04c62461278e97c4b88a9b04770aaa8539b",
+      "ref": "refs/tags/rust-v0.177.1"
+    }
+  },
+  "witnesses": [
+    {
+      "reference": "codex-0.177.1-v1-legacy:sha256:e0218717de3f57cd850592a9b85bb63d4f158f272a39ba92ab35ecf5130da38c",
+      "scope": "Held-writer refusal, selected stopped-child cleanup, retained stock reads and resume, and completion of unrelated work."
+    },
+    {
+      "reference": "codex-0.177.1-v2-legacy:sha256:fa10add290119f24d72376ade9652db72755eef776ae7c4480cf1821113bb3dc",
+      "scope": "Held-writer refusal, selected stopped-child cleanup, retained stock reads and resume, and completion of unrelated work."
+    },
+    {
+      "reference": "codex-0.177.1-v2-paginated:sha256:2407ca30157e2ba238e57441a358e05b1ccb52725691ced6c0c45addd4607dfb",
+      "scope": "Held-writer refusal, selected stopped-child cleanup, retained stock reads and resume, and completion of unrelated work."
+    },
+    {
+      "reference": "compressed-cleanup:sha256:069d90d65c59d081b7b00c1145108df5a449b03d5e73af5f62e617d1dd99c78a",
+      "scope": "Codex 0.177.0 historical observation. CLI used the packaged profile, removed the selected compressed child, preserved parent and derived cache, and cold stock read and resumed the parent."
+    },
+    {
+      "reference": "producer-source-comparison:sha256:5a2bb60226b1cf01b94e0f5deaffceb5475a28e43f873a84aa2d305176cdbb21",
+      "scope": "Comparison of exact 0.177.0 and 0.177.1 source changes found the relevant state, thread-store, rollout and app-server paths unchanged; this bounded comparison is not a complete source equivalence proof."
+    }
+  ]
+}
