@@ -18,11 +18,13 @@ from codex_session_gc.execution.closed_work_request import (
     CONTENT_TYPE,
     DatabaseContract,
     DatabaseKind,
+    DatabaseVariant,
     QualifiedHelperContract,
 )
 from codex_session_gc.recovery import Payload
 
 WIRE_VERSION = 7
+PROFILE_VERSION = 2
 CONTRACT_CONTENT_TYPE = "application/vnd.codex-session-gc.closed-work-contract+json"
 
 
@@ -75,9 +77,8 @@ def _bytes(value: object, *, digest: bool = False) -> bytes:
     return bytes(value)
 
 
-def _database(value: object) -> DatabaseContract:
-    entry = _fields(value, {"kind", "schema", "migrations"})
-    kind = DatabaseKind(_text(entry["kind"]))
+def _variant(value: object) -> DatabaseVariant:
+    entry = _fields(value, {"schema", "migrations"})
     schema = entry["schema"]
     migrations = entry["migrations"]
     if type(schema) is not list or not schema or type(migrations) is not list:
@@ -113,7 +114,22 @@ def _database(value: object) -> DatabaseContract:
             raise ContractRefused("Duplicate migration version.")
         versions.add(row[0])
         migration_rows.append((row[0], _bytes(row[1]), row[2]))
-    return DatabaseContract(kind, tuple(schema_rows), tuple(migration_rows))
+    return DatabaseVariant(tuple(schema_rows), tuple(migration_rows))
+
+
+def _database(value: object) -> DatabaseContract:
+    entry = _fields(value, {"kind", "variants"})
+    variants = entry["variants"]
+    if type(variants) is not list:
+        raise ContractRefused("Database variants must be a finite array.")
+    contract = DatabaseContract(
+        DatabaseKind(_text(entry["kind"])), tuple(_variant(v) for v in variants)
+    )
+    if contract.kind is DatabaseKind.HISTORY and {
+        max((row[0] for row in variant.migrations), default=0) for variant in contract.variants
+    } != {9, 10}:
+        raise ContractRefused("History requires the two qualified migration endpoints.")
+    return contract
 
 
 def _decode_contract(raw: bytes) -> QualifiedHelperContract:
@@ -135,7 +151,7 @@ def _decode_contract(raw: bytes) -> QualifiedHelperContract:
         )
         if (
             type(value["version"]) is not int
-            or value["version"] != 1
+            or value["version"] != PROFILE_VERSION
             or type(value["wire_version"]) is not int
             or value["wire_version"] != WIRE_VERSION
             or value["request_content_type"] != CONTENT_TYPE
@@ -156,7 +172,7 @@ def _decode_contract(raw: bytes) -> QualifiedHelperContract:
         return QualifiedHelperContract(
             _bytes(value["binary_sha256"], digest=True),
             _text(value["source_identity"]),
-            Payload(CONTRACT_CONTENT_TYPE, 1, raw),
+            Payload(CONTRACT_CONTENT_TYPE, PROFILE_VERSION, raw),
             tuple(_database(entry) for entry in databases),
         )
     except (ValueError, TypeError, KeyError, UnicodeError) as error:

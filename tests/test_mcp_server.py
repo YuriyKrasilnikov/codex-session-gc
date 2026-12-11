@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import json
 import os
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -36,6 +37,7 @@ from codex_session_gc.cli.console_tasks import (
 )
 from codex_session_gc.cli.mcp_capability import McpCapability
 from codex_session_gc.cli.mcp_server import CatalogueService, SupportScope
+from codex_session_gc.compatibility.store import promote_support
 from codex_session_gc.domain import GuardianAssociation, LastActivity, ThreadId, UtcCutoff
 from codex_session_gc.execution import closed_work_operation, confirmed_operation
 from codex_session_gc.execution.closed_work_apply import apply_closed_work
@@ -47,7 +49,7 @@ from codex_session_gc.execution.confirmed_declaration import (
     create_declaration,
 )
 from codex_session_gc.execution.physical_manifest import decode_targets
-from codex_session_gc.installation.model import InstallLayout
+from codex_session_gc.installation.provenance import verify_artifact
 from codex_session_gc.inventory.query import CatalogueIndex, CatalogueQuery, CatalogueResult
 from codex_session_gc.planning.closed_work import select_closed_work
 from codex_session_gc.recovery import AttemptId, TerminalKind, inspect
@@ -72,10 +74,9 @@ from tests.test_catalogue_query import (
 from tests.test_catalogue_query import _mixed_index
 from tests.test_closed_work_apply import _setup
 from tests.test_closed_work_reconcile import _delete_selected
+from tests.test_support_intake import _fixture as support_fixture
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from mcp.types import CallToolResult
 
 
@@ -1693,6 +1694,12 @@ def test_complete_response_boundary_before_registration(
         snapshot = (await service.query_catalogue())["snapshot_id"]
         response = await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
         complete_size = len(json.dumps(response, ensure_ascii=False).encode())
+        captured_report = response["report"]
+
+        async def captured_preview(_intent: Intent) -> dict[str, Any]:
+            return copy.deepcopy(captured_report)
+
+        monkeypatch.setattr(mcp_server, "async_preview", captured_preview)
         preview_size = len(
             json.dumps(response["report"], ensure_ascii=False, sort_keys=True).encode()
         )
@@ -1709,6 +1716,7 @@ def test_complete_response_boundary_before_registration(
         for limit in (complete_size, complete_size + 1):
             monkeypatch.setattr(mcp_server, "_REPORT_BYTES", limit)
             accepted = await service.prepare_cleanup(snapshot, [CHILD], "2030-01-01")
+            assert len(json.dumps(accepted, ensure_ascii=False).encode()) == complete_size
             if capability is McpCapability.CLEANUP:
                 confirmation = accepted["confirmation"]
                 declaration = vars(service.operations)["_declarations"][
@@ -1759,18 +1767,31 @@ def test_imported_support_reports_captured_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     """Both capabilities include the captured version for imported support."""
+    layout, identifier, artifact, identity, source, verifier = support_fixture(tmp_path)
+    monkeypatch.setenv("PATH", "")
 
-    @dataclass
-    class Report:
-        marker: str = "imported"
+    async def check() -> None:
+        with await verify_artifact(artifact, identity, source, trusted_gh=verifier) as lease:
+            receipt = promote_support(layout, identifier, lease, 123)
+        scope = SupportScope(layout, identifier)
+        service = CatalogueService(tmp_path, capability=McpCapability(mode), support_scope=scope)
+        captured = service.gc_version
+        monkeypatch.setattr(mcp_server, "__version__", "later-running-code-version")
+        result = await service.compatibility_status(identity.sha256, receipt.context_sha256)
+        assert captured == __version__
+        assert result["gc_version"] == captured
+        assert result["selected_support"] == {
+            "installation_id": str(identifier),
+            "record_sha256": identity.sha256,
+            "context_sha256": receipt.context_sha256,
+        }
+        assert result["source_support"]["record_sha256"] == identity.sha256
+        response = result["runtime"]["mcp_response"]
+        assert response["state"] == "observed"
+        assert response["value"]["gc_version"] == captured
+        assert response["value"]["support_scope"] == {
+            "installation_id": str(identifier),
+            "install_dir": str(layout.base),
+        }
 
-    monkeypatch.setattr(diagnostics, "inspect_selected_compatibility", lambda *_args: Report())
-
-    async def inline(func: Callable[..., object], *args: object) -> object:
-        return func(*args)
-
-    monkeypatch.setattr(asyncio, "to_thread", inline)
-    scope = SupportScope(InstallLayout(tmp_path), uuid4())
-    service = CatalogueService(tmp_path, capability=McpCapability(mode), support_scope=scope)
-    result = asyncio.run(service.compatibility_status("a" * 64, "b" * 64))
-    assert result == {"marker": "imported", "gc_version": __version__}
+    asyncio.run(check())

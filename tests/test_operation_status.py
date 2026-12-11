@@ -2,6 +2,8 @@
 # ruff: noqa: D100, D103, S101
 
 import json
+import time
+import zipfile
 from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -19,6 +21,7 @@ from codex_session_gc.execution.operation_status import (
     project_unit_outcome,
 )
 from codex_session_gc.execution.receipt_effects import project_receipt_effects
+from codex_session_gc.installation.read_budget import ReadBudget
 from codex_session_gc.recovery import (
     AttemptId,
     LaunchId,
@@ -40,6 +43,7 @@ from codex_session_gc.recovery import (
     record_terminal_evidence,
 )
 from tests.current_storage_fixture import _fixture, _prepare
+from tests.test_installation_activation import _setup
 
 
 def _payload(value: bytes) -> Payload:
@@ -552,3 +556,78 @@ def test_unit_projection_preserves_request_uncertainty_and_definitive_reconcilia
     resolved = inspect(path)[0].units[0]
     assert resolved.terminal_kind is None
     assert project_unit_outcome(resolved) == "confirmed"
+
+
+def test_old_profile_keeps_lifecycle_and_requires_original_effect_consumer(tmp_path: Path) -> None:
+    path = tmp_path / "receipt.sqlite"
+    attempt_id = _receipt(path, (TerminalKind.CONFIRMED,))
+    record_clean_shutdown(path, attempt_id, _payload(b"clean"))
+    (stored,) = inspect(path)
+    profile = Payload(
+        "application/vnd.codex-session-gc.closed-work-contract+json", 1, b"historical profile"
+    )
+    stored = replace(stored, start=replace(stored.start, profile=profile))
+
+    assert project_operation_status(stored).outcome is TerminalKind.CONFIRMED
+    result = project_receipt_effects(stored)
+    assert result["units"][0]["evidence_reason"] == "original_consumer_required"
+    assert result["effects"]["recorded_removed_logical_bytes"] is None
+    assert result["recommended_action"] == "original_consumer_required"
+    assert result["original_consumer"] == "unavailable_or_ambiguous"
+    duplicated = replace(stored, units=(stored.units[0], stored.units[0]))
+    assert all(
+        row["evidence_reason"] == "original_consumer_required"
+        for row in project_receipt_effects(duplicated)["units"]
+    )
+
+
+def test_original_consumer_requires_verified_matching_managed_installation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    layout, identifier, _, root = _setup(tmp_path)
+    manifest = json.loads((root / "manifest.json").read_bytes())
+    wheel = next(root.glob("*.whl"))
+    with zipfile.ZipFile(wheel) as archive:
+        profile_bytes = archive.read("codex_session_gc/execution/closed_work_contract.json")
+    profile = Payload(
+        "application/vnd.codex-session-gc.closed-work-contract+json", 1, profile_bytes
+    )
+    context = Payload(
+        "application/vnd.codex-session-gc.closed-work-apply+json",
+        1,
+        json.dumps(
+            {
+                "helper_path": str(root / "codex-session-gc-native"),
+                "helper_sha256": manifest["payload"]["codex-session-gc-native"]["sha256"],
+            }
+        ).encode(),
+    )
+    path = tmp_path / "receipt.sqlite"
+    _receipt(path, (TerminalKind.CONFIRMED,))
+    (stored,) = inspect(path)
+    stored = replace(
+        stored, start=replace(stored.start, profile=profile, evidence=context, process=context)
+    )
+    budget = ReadBudget(100_000_000, time.monotonic() + 30)
+    result = project_receipt_effects(stored, original_installation=(layout, identifier, budget))
+    assert result["original_consumer"] == "verified"
+    assert result["original_consumer_launcher"] == str(root / "venv/bin/codex-session-gc")
+    from codex_session_gc.execution import confirmed_operation  # noqa: PLC0415
+
+    home = tmp_path / "home"
+    receipts = tmp_path / "receipts"
+    home.mkdir()
+    receipts.mkdir()
+    (receipts / f"{stored.start.attempt_id.value}.sqlite").touch()
+    monkeypatch.setattr(confirmed_operation, "inspect", lambda _path: (stored,))
+    monkeypatch.setattr(confirmed_operation, "saved_skipped_roots", lambda _stored: ())
+    service = confirmed_operation.ConfirmedOperations(home, None, receipts)
+    status = service.status(
+        str(stored.start.attempt_id.value), original_installation=(layout, identifier, budget)
+    )
+    assert status["original_consumer_launcher"] == str(root / "venv/bin/codex-session-gc")
+    wrong_profile = replace(profile, data=profile.data + b" ")
+    mismatched = replace(stored, start=replace(stored.start, profile=wrong_profile))
+    result = project_receipt_effects(mismatched, original_installation=(layout, identifier, budget))
+    assert result["original_consumer"] == "unavailable_or_ambiguous"
+    assert result["original_consumer_launcher"] is None

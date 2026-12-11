@@ -1,6 +1,6 @@
 --- a/codex-rs/state/src/sqlite_tests.rs
 +++ b/codex-rs/state/src/sqlite_tests.rs
-@@ -122,3 +122,58 @@
+@@ -122,3 +122,141 @@
          .await;
      Ok(())
  }
@@ -55,6 +55,89 @@
 +    assert_eq!(mode, "delete");
 +    assert_eq!(value, "unchanged");
 +    assert_eq!(migrations, 0);
++    transaction.rollback().await?;
++    pool.close().await;
++    Ok(())
++}
++
++#[tokio::test]
++async fn cleanup_admits_only_complete_history_reference_signatures() -> anyhow::Result<()> {
++    let home = crate::runtime::test_support::unique_temp_dir();
++    tokio::fs::create_dir_all(&home).await?;
++    let _cleanup = scopeguard::guard(home.clone(), |home| {
++        let _ = std::fs::remove_dir_all(home);
++    });
++    let sqlite = SqliteConfig::new_for_testing(home.as_path().abs());
++    let path = sqlite.thread_history_db_path();
++    let migrator = &crate::migrations::THREAD_HISTORY_MIGRATOR;
++    let pool = SqlitePoolOptions::new()
++        .max_connections(1)
++        .connect_with(
++            SqliteConnectOptions::new()
++                .filename(&path)
++                .create_if_missing(true),
++        )
++        .await?;
++    let through_nine = sqlx::migrate::Migrator {
++        migrations: std::borrow::Cow::Owned(
++            migrator
++                .migrations
++                .iter()
++                .filter(|migration| migration.version <= 9)
++                .cloned()
++                .collect(),
++        ),
++        ignore_missing: migrator.ignore_missing,
++        locking: migrator.locking,
++        no_tx: migrator.no_tx,
++        table_name: migrator.table_name.clone(),
++        create_schemas: migrator.create_schemas.clone(),
++    };
++    through_nine.run(&pool).await?;
++    pool.close().await;
++    let (pool, mut transaction) = sqlite
++        .begin_existing_cleanup(&path, std::time::Duration::from_millis(100))
++        .await?;
++    sqlite
++        .validate_cleanup_schema(&path, &mut transaction)
++        .await?;
++    transaction.rollback().await?;
++    migrator.run(&pool).await?;
++    let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
++    sqlite
++        .validate_cleanup_schema(&path, &mut transaction)
++        .await?;
++    sqlx::query("CREATE TABLE sqliteXhidden(value TEXT)")
++        .execute(&mut *transaction)
++        .await?;
++    assert!(
++        sqlite
++            .validate_cleanup_schema(&path, &mut transaction)
++            .await
++            .is_err()
++    );
++    transaction.rollback().await?;
++    let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
++    sqlx::query("ALTER TABLE _sqlx_migrations ADD COLUMN extra TEXT")
++        .execute(&mut *transaction)
++        .await?;
++    assert!(
++        sqlite
++            .validate_cleanup_schema(&path, &mut transaction)
++            .await
++            .is_err()
++    );
++    transaction.rollback().await?;
++    sqlx::query("UPDATE _sqlx_migrations SET checksum = X'00' WHERE version = 10")
++        .execute(&pool)
++        .await?;
++    let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
++    assert!(
++        sqlite
++            .validate_cleanup_schema(&path, &mut transaction)
++            .await
++            .is_err()
++    );
 +    transaction.rollback().await?;
 +    pool.close().await;
 +    Ok(())

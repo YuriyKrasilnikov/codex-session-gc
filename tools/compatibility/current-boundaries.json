@@ -71,7 +71,8 @@
         "codex-rs/thread-store/src/local/rollout_migration/rollback.rs",
         "codex-rs/thread-store/src/local/rollout_migration/rollback_plan.rs",
         "codex-rs/thread-store/src/local/rollout_migration/rollback_replay.rs",
-        "codex-rs/thread-store/src/local/thread_history_materialization.rs"
+        "codex-rs/thread-store/src/local/thread_history_materialization.rs",
+        "codex-rs/thread-store/src/local/delete_thread.rs"
       ],
       "witnesses": [
         "physical-storage:actual-reverted",
@@ -100,7 +101,8 @@
         "codex-rs/ext/guardian-v3/src/host.rs",
         "codex-rs/ext/guardian-v3/src/housekeeper.rs",
         "codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs",
-        "codex-rs/ext/guardian-v3/src/lib.rs"
+        "codex-rs/ext/guardian-v3/src/lib.rs",
+        "codex-rs/state/thread_history_migrations/0010_thread_turn_client_id.sql"
       ],
       "witnesses": [
         "native-contract:board-root",
@@ -180,10 +182,18 @@
         "codex-rs/core/src/realtime_history/handoff.rs",
         "codex-rs/core/src/session/realtime_history.rs",
         "codex-rs/core/src/session/realtime_handoff.rs",
-        "codex-rs/core/src/session/rollout_reconstruction.rs"
+        "codex-rs/core/src/session/rollout_reconstruction.rs",
+        "codex-rs/app-server/src/turn_metadata.rs",
+        "codex-rs/app-server/src/turn_metadata",
+        "codex-rs/app-server-protocol/src/turn_metadata_extractors",
+        "codex-rs/core/src/turn_metadata.rs",
+        "codex-rs/rollout/src/compression",
+        "codex-rs/thread-store/src/local/delete_thread.rs"
       ],
       "witnesses": [
-        "required:persistent-writer-and-fresh-resume-source-and-runtime"
+        "required:persistent-writer-and-fresh-resume-source-and-runtime",
+        "required:target-projection-after-delete-and-retained-turn-metadata",
+        "required:target-compression-cancellation-and-maintenance-ownership"
       ]
     },
     {

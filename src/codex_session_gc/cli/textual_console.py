@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import signal
 import sys
 import time
@@ -20,6 +21,8 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.css.query import NoMatches
 from textual.widgets import Button, DataTable, Footer, Input, RichLog, Select, Static
 
+from codex_session_gc import diagnostics
+from codex_session_gc.cli.compatibility_screen import CompatibilityScreen
 from codex_session_gc.cli.console_display import (
     clean,
     preview_lines,
@@ -40,11 +43,15 @@ from codex_session_gc.cli.selection_screen import SelectionScreen
 from codex_session_gc.cli.storage_screen import StorageScreen
 from codex_session_gc.cli.storage_service import StorageService
 from codex_session_gc.cli.timing_display import terminal as timing_terminal
+from codex_session_gc.compatibility.observation import BundledSupport
 from codex_session_gc.domain import ArchiveState, ExactIds, ThreadId, UtcCutoff
 from codex_session_gc.execution.keep_command import KeepAction, change_keep
 from codex_session_gc.execution.keep_store import read_kept_threads
 from codex_session_gc.execution.progress import ProgressChannel, ProgressEvent, ProgressKind
 from codex_session_gc.execution.timing import TimingObserver, measured_to_thread, observe
+from codex_session_gc.installation.activation import resolve_support_context
+from codex_session_gc.installation.model import InstallLayout
+from codex_session_gc.installation.read_budget import ReadBudget
 from codex_session_gc.inventory.catalogue import SessionCatalogue, read_session_catalogue
 from codex_session_gc.inventory.query import (
     CatalogueGroup,
@@ -117,6 +124,7 @@ def _read_rule_file(path: Path, home: Path) -> SelectionRule:
 class SessionApp(App[tuple[str, int]]):
     """Keep catalogue context separate from exact selected history identifiers."""
 
+    status_request: diagnostics.StatusRequest | None = None
     TITLE = "Codex session storage"
     BINDINGS: ClassVar = [
         ("q", "quit", "Quit"),
@@ -327,6 +335,7 @@ class SessionApp(App[tuple[str, int]]):
             yield Button("Fresh source preview", id="source-preview")
             yield Button("Refresh", id="refresh")
             yield Button("Storage", id="storage")
+            yield Button("Compatibility", id="compatibility")
             yield Button("Project summary", id="project-summary")
             yield Button("Quit", id="quit")
         yield Footer()
@@ -834,6 +843,21 @@ class SessionApp(App[tuple[str, int]]):
                     self.query_one("#cwd", Select).value = cwd
 
             self.push_screen(ProjectSummaryScreen(self.matching_histories), drilldown)
+        elif action == "compatibility":
+
+            def compatibility_closed(result: str | None) -> None:
+                if result is not None:
+                    self._notice(result)
+
+            self.push_screen(
+                CompatibilityScreen(
+                    self.status_request
+                    or diagnostics.StatusRequest(self.home, self.helper, BundledSupport()),
+                    self.startup_home,
+                    enforce_home=True,
+                ),
+                compatibility_closed,
+            )
         elif action == "storage":
             if self.load_task is not None and not self.load_task.done():
                 self._notice("Wait for the catalogue to finish loading before opening Storage.")
@@ -1480,6 +1504,27 @@ def run(arguments: argparse.Namespace) -> int:  # noqa: C901
             return 2
     state = Path(os.environ.get("XDG_STATE_HOME", "~/.local/state")).expanduser()
     helper = arguments.helper.expanduser().resolve() if arguments.helper else discover_helper()
+    scope = (
+        None
+        if arguments.support_install_dir is None
+        else (
+            InstallLayout(arguments.support_install_dir.expanduser().absolute()),
+            arguments.support_installation_id,
+        )
+    )
+    context = resolve_support_context(scope, ReadBudget(512 * 1024 * 1024, time.monotonic() + 30))
+    helper_path = helper.path if isinstance(helper, HelperDiscovery) else helper
+    status_request = diagnostics.StatusRequest(
+        home,
+        helper_path,
+        None,
+        codex=(arguments.codex or (Path(found) if (found := shutil.which("codex")) else None)),
+        mcp_name=arguments.mcp_name,
+        resolve_codex_from_path=False,
+        codex_origin="explicit path" if arguments.codex else "invocation PATH",
+        support_context=context.context,
+        context_state=context.status,
+    )
     app = SessionApp(
         home,
         arguments.cutoff,
@@ -1487,6 +1532,7 @@ def run(arguments: argparse.Namespace) -> int:  # noqa: C901
         arguments.receipt_dir or state / "codex-session-gc/receipts",
         rule_path,
     )
+    app.status_request = status_request
     previous = {
         number: signal.getsignal(number)
         for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)

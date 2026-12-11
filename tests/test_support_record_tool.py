@@ -80,7 +80,12 @@ def test_badge_tracks_release_subject(
     document["target"]["source"]["ref"] = "refs/tags/rust-v1.2.3"
     document["status"] = status
     if status == "supported_within_scope":
-        document.update(coverage_complete=True, coverage_gaps=[])
+        document.update(
+            coverage_complete=True,
+            coverage_gaps=[],
+            review={"source": "badge-fixture-review", "scope": "Synthetic badge assessment"},
+            witnesses=[{"reference": "badge-fixture-witness", "scope": "Synthetic badge witness"}],
+        )
     subject = tmp_path / "subject.json"
     subject.write_text(json.dumps(document))
     output = tmp_path / "badge.json"

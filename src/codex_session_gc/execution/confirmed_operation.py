@@ -40,6 +40,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from codex_session_gc.installation.model import InstallLayout
+    from codex_session_gc.installation.read_budget import ReadBudget
+
 
 @contextmanager
 def _admission_lock(lock: threading.Lock) -> Iterator[None]:
@@ -115,7 +118,12 @@ class ConfirmedOperations:
     def _receipt(self, operation_id: str) -> Path:
         return self.receipts / f"{_identifier(operation_id)}.sqlite"
 
-    def status(self, operation_id: str) -> dict[str, Any]:
+    def status(
+        self,
+        operation_id: str,
+        *,
+        original_installation: tuple[InstallLayout, UUID, ReadBudget] | None = None,
+    ) -> dict[str, Any]:
         """Observe saved delivery only; absent receipt does not prove a prior RPC stopped."""
         path = self._receipt(operation_id)
         report: dict[str, Any] = {
@@ -171,7 +179,9 @@ class ConfirmedOperations:
             )
             return report
         projected = project_operation_status(stored, skipped_roots=skipped)
-        projection = project_receipt_effects(stored, outcome=projected.outcome)
+        projection = project_receipt_effects(
+            stored, outcome=projected.outcome, original_installation=original_installation
+        )
         for row, effects in zip(report["roots"], projection.pop("units"), strict=True):
             row["effects"] = effects
         report.update(projection)

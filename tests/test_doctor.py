@@ -69,15 +69,20 @@ def environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, 
     for database in load_closed_work_contract().databases:
         with sqlite3.connect(home / database.kind.value) as connection:
             for row in (
-                *[row for row in database.schema if row[0] == "table"],
-                *[row for row in database.schema if row[0] != "table"],
+                *[row for row in database.variants[0].schema if row[0] == "table"],
+                *[row for row in database.variants[0].schema if row[0] != "table"],
             ):
                 if row[3] is not None:
                     connection.execute(row[3])
             if database.kind is not DatabaseKind.BOARD:
-                connection.execute("CREATE TABLE _sqlx_migrations(version,checksum,success)")
                 connection.executemany(
-                    "INSERT INTO _sqlx_migrations VALUES(?,?,?)", database.migrations
+                    "INSERT INTO _sqlx_migrations"
+                    "(version,description,success,checksum,execution_time) "
+                    "VALUES(?,'fixture',?,?,0)",
+                    [
+                        (version, success, checksum)
+                        for version, checksum, success in database.variants[0].migrations
+                    ],
                 )
     (home / "sessions").mkdir()
     (home / "sessions/history.jsonl").write_bytes(b"synthetic history, never parsed")
@@ -211,12 +216,36 @@ def test_integer_migration_checksum_is_a_structured_mismatch(
 def test_migration_scalar_storage_types_are_structured_mismatches(
     environment: tuple[Path, Path],
     capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
     field: str,
     value: object,
 ) -> None:
-    """Do not coerce SQL scalar values into native integer identities."""
+    """Reject malformed scalar storage in an explicitly synthetic untyped ledger."""
     home, helper = environment
     with closing(sqlite3.connect(home / DatabaseKind.STATE.value)) as connection:
+        connection.execute("ALTER TABLE _sqlx_migrations RENAME TO old_migrations")
+        connection.execute(
+            "CREATE TABLE _sqlx_migrations"
+            "(version,description,installed_on,success,checksum,execution_time)"
+        )
+        connection.execute("INSERT INTO _sqlx_migrations SELECT * FROM old_migrations")
+        connection.execute("DROP TABLE old_migrations")
+        schema = tuple(
+            connection.execute(
+                "SELECT type,name,tbl_name,sql FROM sqlite_schema "
+                "WHERE name NOT GLOB 'sqlite_*' ORDER BY type,name"
+            )
+        )
+        current = diagnostics.load_closed_work_contract()
+        databases = tuple(
+            replace(item, variants=(replace(item.variants[0], schema=schema),))
+            if item.kind is DatabaseKind.STATE
+            else item
+            for item in current.databases
+        )
+        monkeypatch.setattr(
+            diagnostics, "load_closed_work_contract", lambda: replace(current, databases=databases)
+        )
         statement = (
             "UPDATE _sqlx_migrations SET success=? WHERE version=61"
             if field == "success"
@@ -248,8 +277,14 @@ def test_canonical_integer_success_projects_to_exact_contract_boolean(
         connection.commit()
     expected = replace(
         state,
-        migrations=tuple(
-            (version, checksum, bool(success)) for version, checksum, _ in state.migrations
+        variants=(
+            replace(
+                state.variants[0],
+                migrations=tuple(
+                    (version, checksum, bool(success))
+                    for version, checksum, _ in state.variants[0].migrations
+                ),
+            ),
         ),
     )
     with read_transaction(home / DatabaseKind.STATE.value) as connection:
@@ -475,9 +510,14 @@ def test_source_support_is_separate_from_local_execution_observation(
     evidence = json.loads(base64.b64decode(profile["qualification_evidence"]["data_base64"]))
     _equal(
         support.profile_declared_native_inputs_sha256,
-        evidence["compiled_source_manifest_sha256"],
+        evidence.get("compiled_source_manifest_sha256"),
     )
-    _equal(support.profile_native_inputs_origin, "profile_declaration_not_independent_observation")
+    _equal(
+        support.profile_native_inputs_origin,
+        "unavailable"
+        if "compiled_source_manifest_sha256" not in evidence
+        else "profile_declaration_not_independent_observation",
+    )
 
 
 def test_missing_or_malformed_support_record_does_not_change_doctor_exit(
@@ -672,7 +712,7 @@ def test_coverage_late_lstat_result_is_unknown(
     path.touch()
     original = Path.lstat
     calls = 0
-    clock = iter((0.0, 2.0))
+    clock = iter((0.0, 2.0, 2.0))
 
     def late_lstat(candidate: Path) -> os.stat_result:
         nonlocal calls

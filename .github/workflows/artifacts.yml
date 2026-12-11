@@ -2,23 +2,50 @@ name: Qualified native and installed artifacts
 
 on:
   pull_request:
+    paths-ignore:
+      - compatibility/**
   push:
     branches: [main]
     paths-ignore:
       - src/codex_session_gc/compatibility/support.json
+      - compatibility/**
   workflow_dispatch:
     inputs:
       mode:
-        description: Attest the exact source support record
+        description: Select support attestation or exact candidate qualification
         required: true
         type: choice
-        options: [support]
+        options: [support, candidate]
+      candidate_sha:
+        description: Full commit SHA for candidate qualification
+        required: false
+        type: string
+      candidate_archive_sha256:
+        description: SHA-256 of the separately reviewed native component archive
+        required: false
+        type: string
+      candidate_archive_bytes:
+        description: Byte length of the separately reviewed native component archive
+        required: false
+        type: string
+      fixture_asset_id:
+        description: Approved release asset ID of the candidate guard fixture
+        required: false
+        type: string
+      fixture_sha256:
+        description: SHA-256 of the separately reviewed guard fixture
+        required: false
+        type: string
+      fixture_bytes:
+        description: Byte length of the separately reviewed guard fixture
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate' && format('candidate-{0}', inputs.candidate_sha) || format('{0}-{1}', github.ref, inputs.mode || github.event_name) }}
   cancel-in-progress: true
 
 env:
@@ -26,13 +53,29 @@ env:
   UV_ARCHIVE_SHA256: 2e2b37e9811e17675a9e70bed5e1a58fc8c0388be63d751d72cc735188c149ff
   PYTHON_VERSION: '3.14.7'
   PYTHONDONTWRITEBYTECODE: '1'
+  GC_STOCK_SHA256: 601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40
+  GC_STOCK_ARCHIVE_SHA256: 2663da2905ea08c02e1eeb7922233b566e2e3138f3a2e41c1c42590dd9444580
+  GC_STOCK_ARCHIVE_BYTES: '88691939'
 
 jobs:
+  validate-candidate-dispatch:
+    name: Validate candidate dispatch
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate'
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - env:
+          GC_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -eu
+          test "$GITHUB_REF" = refs/heads/main
+          [[ "$GC_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
   acquire-native:
     name: Acquire the declared native component
     if: >-
       github.repository == 'YuriyKrasilnikov/codex-session-gc' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'support'))
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'support' || inputs.mode == 'candidate')))
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -52,6 +95,13 @@ jobs:
         id: locator
         env:
           GC_ACQUIRE_TOKEN: ${{ github.token }}
+          GC_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          GC_DISPATCH_MODE: ${{ inputs.mode }}
+          GC_EXPECTED_ARCHIVE_SHA256: ${{ inputs.candidate_archive_sha256 }}
+          GC_EXPECTED_ARCHIVE_BYTES: ${{ inputs.candidate_archive_bytes }}
+          GC_FIXTURE_ASSET_ID: ${{ inputs.fixture_asset_id }}
+          GC_GUARD_FIXTURE_SHA256: ${{ inputs.fixture_sha256 }}
+          GC_GUARD_FIXTURE_BYTES: ${{ inputs.fixture_bytes }}
         run: |
           set -eu
           case "$GC_ACQUIRE_TOKEN" in ''|*$'\n'*|*$'\r'*) echo 'Invalid acquisition token' >&2; exit 1 ;; esac
@@ -59,10 +109,14 @@ jobs:
           command -v python3
           gc_acquire_curl="$(curl --version | head -1 | cut -d' ' -f2)"
           python3 -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(".")[:3]); assert v >= (8, 4, 0)' "$gc_acquire_curl"
-          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-          printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | curl -q --header @- --fail --silent --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 60 --max-filesize 1048576 --header 'Accept: application/vnd.github.raw+json' --output "$GC_ACQUIRE_ROOT/provenance.json" -- "https://api.github.com/repos/YuriyKrasilnikov/codex-session-gc/contents/native/build-inputs/provenance.json?ref=$GITHUB_SHA"
+          gc_source_sha="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = candidate ]; then
+            gc_source_sha="$GC_CANDIDATE_SHA"
+          fi
+          [[ "$gc_source_sha" =~ ^[0-9a-f]{40}$ ]]
+          printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | curl -q --header @- --fail --silent --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 60 --max-filesize 1048576 --header 'Accept: application/vnd.github.raw+json' --output "$GC_ACQUIRE_ROOT/provenance.json" -- "https://api.github.com/repos/YuriyKrasilnikov/codex-session-gc/contents/native/build-inputs/provenance.json?ref=$gc_source_sha"
           python3 - "$GC_ACQUIRE_ROOT/provenance.json" > "$GC_ACQUIRE_ROOT/locator.txt" <<'PY'
-          import json, re, sys
+          import json, os, re, sys
 
           def unique(pairs):
               result = {}
@@ -77,7 +131,19 @@ jobs:
           if not 0 < len(raw) <= 1048576:
               raise ValueError('invalid provenance size')
           value = json.loads(raw, object_pairs_hook=unique)
-          candidate = value['build_qualification']['native_candidate']
+          qualification = value['build_qualification']
+          if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and os.environ.get('GC_DISPATCH_MODE') == 'candidate':
+              fixture_asset = os.environ.get('GC_FIXTURE_ASSET_ID', '')
+              fixture_sha = os.environ.get('GC_GUARD_FIXTURE_SHA256', '')
+              fixture_bytes = os.environ.get('GC_GUARD_FIXTURE_BYTES', '')
+              if any((fixture_asset, fixture_sha, fixture_bytes)):
+                  if re.fullmatch(r'[1-9][0-9]*', fixture_asset) is None:
+                      raise ValueError('fixture asset ID is invalid')
+                  if re.fullmatch(r'[0-9a-f]{64}', fixture_sha) is None or fixture_sha != qualification.get('fixture_helper_sha256'):
+                      raise ValueError('fixture digest differs from candidate qualification')
+                  if re.fullmatch(r'[1-9][0-9]{0,8}', fixture_bytes) is None or int(fixture_bytes) > 536870912:
+                      raise ValueError('fixture size is invalid or exceeds 512 MiB')
+          candidate = qualification['native_candidate']
           if not isinstance(candidate, dict) or set(candidate) not in ({'summary_sha256'}, {'summary_sha256', 'transport'}):
               raise ValueError('invalid native candidate')
           if 'transport' not in candidate:
@@ -91,17 +157,32 @@ jobs:
               raise ValueError('unbound or invalid native locator')
           if not isinstance(digest, str) or re.fullmatch(r'[0-9a-f]{64}', digest) is None:
               raise ValueError('invalid native digest')
+          if os.environ.get('GITHUB_EVENT_NAME') == 'workflow_dispatch' and os.environ.get('GC_DISPATCH_MODE') == 'candidate':
+              expected_digest = os.environ.get('GC_EXPECTED_ARCHIVE_SHA256', '')
+              expected_size = os.environ.get('GC_EXPECTED_ARCHIVE_BYTES', '')
+              if re.fullmatch(r'[0-9a-f]{64}', expected_digest) is None:
+                  raise ValueError('candidate archive digest is invalid')
+              if re.fullmatch(r'[1-9][0-9]{0,8}', expected_size) is None:
+                  raise ValueError('candidate archive size is invalid')
+              if int(expected_size) > 536870912:
+                  raise ValueError('candidate archive exceeds the 512 MiB acquisition limit')
+              if digest != expected_digest or size != int(expected_size):
+                  raise ValueError('candidate archive differs from dispatch identity')
           print("qualified", asset, size, digest)
           PY
           read -r gc_route gc_asset gc_bytes gc_sha < "$GC_ACQUIRE_ROOT/locator.txt"
           printf 'route=%s\n' "$gc_route" >> "$GITHUB_OUTPUT"
           if [ "$gc_route" = staged ]; then
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = candidate ]; then
+              echo 'Candidate has no native locator.' >&2
+              exit 1
+            fi
             echo 'No native locator: source checks only; no native or installed qualification.' >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gc_asset_url="https://api.github.com/repos/YuriyKrasilnikov/codex-session-gc/releases/assets/$gc_asset"
           fetch=(curl -q --fail --silent --location --proto '=https' --proto-redir '=https' --max-redirs 5 --header 'Accept: application/octet-stream')
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = support ]; then
             fetch+=(--head --max-time 60 --output /dev/null)
           else
             fetch+=(--max-time 180 --max-filesize "$gc_bytes" --output "$GC_ACQUIRE_ROOT/native-component.tar.gz")
@@ -112,18 +193,43 @@ jobs:
             # curl restricts Authorization to the initial origin when following redirects.
             printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | "${fetch[@]}" --header @- -- "$gc_asset_url"
           fi
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = support ]; then
             exit 0
           fi
           test -f "$GC_ACQUIRE_ROOT/native-component.tar.gz" && test ! -L "$GC_ACQUIRE_ROOT/native-component.tar.gz"
           test "$(wc -c < "$GC_ACQUIRE_ROOT/native-component.tar.gz")" -eq "$gc_bytes"
           test "$(sha256sum "$GC_ACQUIRE_ROOT/native-component.tar.gz" | cut -d' ' -f1)" = "$gc_sha"
       - name: Transfer the verified component within this run
-        if: steps.locator.outputs.route == 'qualified' && github.event_name != 'workflow_dispatch'
+        if: steps.locator.outputs.route == 'qualified' && (github.event_name != 'workflow_dispatch' || inputs.mode == 'candidate')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-component-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.GC_ACQUIRE_ROOT }}/native-component.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Acquire the pinned guard fixture for optional stock cases
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate' && inputs.fixture_asset_id != ''
+        env:
+          GC_ACQUIRE_TOKEN: ${{ github.token }}
+          GC_FIXTURE_ASSET_ID: ${{ inputs.fixture_asset_id }}
+          GC_GUARD_FIXTURE_SHA256: ${{ inputs.fixture_sha256 }}
+          GC_GUARD_FIXTURE_BYTES: ${{ inputs.fixture_bytes }}
+        run: |
+          set -eu
+          [[ "$GC_FIXTURE_ASSET_ID" =~ ^[1-9][0-9]*$ ]]
+          case "$GC_ACQUIRE_TOKEN" in ''|*$'\n'*|*$'\r'*) exit 1 ;; esac
+          printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 180 --max-filesize "$GC_GUARD_FIXTURE_BYTES" \
+            --header 'Accept: application/octet-stream' --header @- --output "$GC_ACQUIRE_ROOT/fixture" \
+            "https://api.github.com/repos/YuriyKrasilnikov/codex-session-gc/releases/assets/$GC_FIXTURE_ASSET_ID"
+          test "$(wc -c < "$GC_ACQUIRE_ROOT/fixture")" -eq "$GC_GUARD_FIXTURE_BYTES"
+          printf '%s  %s\n' "$GC_GUARD_FIXTURE_SHA256" "$GC_ACQUIRE_ROOT/fixture" | sha256sum --check --strict
+      - name: Transfer the verified guard fixture within this run
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate' && inputs.fixture_asset_id != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: guard-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.GC_ACQUIRE_ROOT }}/fixture
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
@@ -156,8 +262,9 @@ jobs:
     name: Qualified native and installed artifacts
     needs: [acquire-native, acquire-native-readonly]
     if: >-
-      ${{ always() && github.event_name != 'workflow_dispatch' &&
-          ((github.event_name == 'push' && (needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route == 'qualified')) ||
+      ${{ always() &&
+          ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'candidate') ||
+           (github.event_name == 'push' && (needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route == 'qualified')) ||
            (github.event_name == 'pull_request' && (needs.acquire-native-readonly.result != 'success' || needs.acquire-native-readonly.outputs.route == 'qualified'))) }}
     runs-on: ubuntu-26.04
     permissions:
@@ -169,7 +276,7 @@ jobs:
     steps:
       - name: Require qualified native acquisition
         if: >-
-          (github.event_name == 'push' && needs.acquire-native.result != 'success') ||
+          ((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate')) && needs.acquire-native.result != 'success') ||
           (github.event_name == 'pull_request' && needs.acquire-native-readonly.result != 'success')
         run: |
           echo 'Qualified native material is unavailable for this event or acquisition failed.' >&2
@@ -209,7 +316,23 @@ jobs:
           df -h "$gc_ci_root"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate' && inputs.candidate_sha || github.sha }}
           persist-credentials: false
+      - name: Verify checked out candidate identity
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate'
+        env:
+          GC_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          GC_FIXTURE_ASSET_ID: ${{ inputs.fixture_asset_id }}
+        run: |
+          set -eu
+          [[ "$GC_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GC_CANDIDATE_SHA"
+          printf 'Candidate source: %s.\n' "$GC_CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$GC_FIXTURE_ASSET_ID" ]; then
+            echo 'Stock lifecycle skipped: no fixture asset was supplied.' >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'Stock lifecycle results are reported by the separate fixture-backed job.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: ${{ env.UV_VERSION }}
@@ -233,6 +356,33 @@ jobs:
           export GC_CI_IMAGE_VERSION="$ImageVersion"
           "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.ci_runtime > "$GC_CI_ROOT/runtime.json"
           cat "$GC_CI_ROOT/runtime.json"
+      - name: Compare the named producer source boundaries
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate'
+        run: |
+          set -eu
+          git init --bare "$GC_CI_ROOT/producer-source"
+          GIT_TERMINAL_PROMPT=0 git -C "$GC_CI_ROOT/producer-source" fetch --no-tags --depth=1 https://github.com/openai/codex.git \
+            ccf9be8cc458bd6b8336fe84d68d8893f2691a5e 68bee04c62461278e97c4b88a9b04770aaa8539b
+          git -C "$GC_CI_ROOT/producer-source" cat-file -e 'ccf9be8cc458bd6b8336fe84d68d8893f2691a5e^{commit}'
+          git -C "$GC_CI_ROOT/producer-source" cat-file -e '68bee04c62461278e97c4b88a9b04770aaa8539b^{commit}'
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.compatibility \
+            --git "$(command -v git)" --repository "$GC_CI_ROOT/producer-source" \
+            --baseline ccf9be8cc458bd6b8336fe84d68d8893f2691a5e \
+            --target 68bee04c62461278e97c4b88a9b04770aaa8539b \
+            --boundaries "$GITHUB_WORKSPACE/tools/compatibility/current-boundaries.json" \
+            --profile-sha256 15397f1e32ff5630c872bb436b9bf3ec0edf53cb19150b2154c0e174a7bcf117 \
+            --native-inputs-sha256 756bb3bf415730e4f6e53c1d8c2869877b88210a1eed5db6fcc1d27167fe535b \
+            --helper-sha256 8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273 \
+            --workspace codex-rs/Cargo.toml \
+            --cargo-root codex-rs/state/Cargo.toml --cargo-root codex-rs/thread-store/Cargo.toml \
+            --cargo-root codex-rs/rollout/Cargo.toml --cargo-root codex-rs/protocol/Cargo.toml \
+            --cargo-root codex-rs/message-board/Cargo.toml --cargo-root codex-rs/core/Cargo.toml \
+            --max-cargo-nodes 12000 --max-cargo-edges 30000 --max-cargo-reads 12000 \
+            --max-cargo-bytes 268435456 --cargo-seconds 180 \
+            --max-objects 12000 --max-object-bytes 268435456 --object-seconds 180 \
+            > "$GC_CI_ROOT/compatibility-report.json"
+          rm -rf -- "$GC_CI_ROOT/producer-source"
+          echo 'Source comparison is an observation; gaps and unreviewed boundaries are not a compatibility PASS.' >> "$GITHUB_STEP_SUMMARY"
       - name: Retrieve the same-run native component
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -293,8 +443,9 @@ jobs:
           "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.build_release --archive "$GC_CI_ROOT/release/codex-session-gc-$GC_CI_VERSION-linux-x86_64" --output "$GC_CI_ROOT/release/codex-session-gc-$GC_CI_VERSION-linux-x86_64.tar.gz"
           cd "$GC_CI_ROOT/release"
           sha256sum "codex-session-gc-$GC_CI_VERSION-linux-x86_64.tar.gz" "codex_session_gc-$GC_CI_VERSION-py3-none-any.whl" "codex_session_gc-$GC_CI_VERSION.tar.gz" "codex-session-gc-installer-$GC_CI_VERSION.pyz" > SHA256SUMS
-          echo 'Matched source, native and installed-artifact gates passed on this workflow source. The helper was selected from separately qualified native material; this workflow did not compile it. No release publication was performed.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Matched source, native and installed-artifact gates passed on the checked-out source. The helper was selected from separately qualified native material; this workflow did not compile it. No release publication was performed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Retain verified artifacts and receipts
+        if: github.event_name != 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: matched-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
@@ -313,6 +464,7 @@ jobs:
         with:
           name: artifact-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
+            ${{ env.GC_CI_ROOT }}/compatibility-report.json
             ${{ env.GC_CI_ROOT }}/runtime.json
             ${{ env.GC_CI_ROOT }}/anchors.json
             ${{ env.GC_CI_ROOT }}/native-source.json
@@ -331,6 +483,137 @@ jobs:
             case "$GC_CI_ROOT" in
               "$RUNNER_TEMP"/codex-session-gc-artifacts.*) rm -rf -- "$GC_CI_ROOT" ;;
               *) echo 'Unexpected cleanup path' >&2; exit 1 ;;
+            esac
+          fi
+
+  stock-lifecycle:
+    name: Stock lifecycle
+    needs: acquire-native
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.mode == 'candidate' && inputs.fixture_asset_id != '' && needs.acquire-native.result == 'success'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Allocate isolated job resources
+        run: |
+          set -eu
+          gc_ci_root="$(mktemp -d "$RUNNER_TEMP/codex-session-gc-stock.XXXXXX")"
+          echo "GC_CI_ROOT=$gc_ci_root" >> "$GITHUB_ENV"
+          echo "PYTHONPATH=$GITHUB_WORKSPACE/src" >> "$GITHUB_ENV"
+          echo "UV_PROJECT_ENVIRONMENT=$gc_ci_root/venv" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          persist-credentials: false
+      - name: Verify checked out candidate identity
+        env:
+          GC_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+        run: |
+          set -eu
+          [[ "$GC_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$GC_CANDIDATE_SHA"
+          git rev-parse HEAD > "$GC_CI_ROOT/source-commit.txt"
+          printf 'Stock lifecycle candidate source: %s\n' "$GC_CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: ${{ env.UV_VERSION }}
+          checksum: ${{ env.UV_ARCHIVE_SHA256 }}
+          enable-cache: false
+      - name: Prepare pinned Python and locked tools
+        run: |
+          set -eu
+          uv python install --no-config "$PYTHON_VERSION"
+          uv sync --locked --no-config --group build --no-install-project --no-build --no-python-downloads --python "$(uv python find --no-config "$PYTHON_VERSION")"
+      - name: Retrieve the same-run native component
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: native-component-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.GC_CI_ROOT }}/native-incoming
+      - name: Verify native inputs and select the qualified helper
+        run: |
+          set -eu
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.ci_native --component "$GC_CI_ROOT/native-incoming/native-component.tar.gz" --helper "$GC_CI_ROOT/helper" > "$GC_CI_ROOT/native-reuse.json"
+      - name: Retrieve the same-run verified guard fixture
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: guard-fixture-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.GC_CI_ROOT }}
+      - name: Obtain the exact stock producer
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate'
+        run: |
+          set -eu
+          curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 300 --max-filesize "$GC_STOCK_ARCHIVE_BYTES" \
+            --output "$GC_CI_ROOT/stock.zst" \
+            https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-x86_64-unknown-linux-musl.zst
+          test "$(wc -c < "$GC_CI_ROOT/stock.zst")" -eq "$GC_STOCK_ARCHIVE_BYTES"
+          printf '%s  %s\n' "$GC_STOCK_ARCHIVE_SHA256" "$GC_CI_ROOT/stock.zst" | sha256sum --check --strict
+          "$UV_PROJECT_ENVIRONMENT/bin/python" - "$GC_CI_ROOT/stock.zst" "$GC_CI_ROOT/stock" <<'PYCODE'
+          import compression.zstd as zstd
+          from pathlib import Path
+          from shutil import copyfileobj
+          import sys
+
+          with zstd.open(sys.argv[1], 'rb') as source, Path(sys.argv[2]).open('xb') as target:
+              copyfileobj(source, target)
+          PYCODE
+          printf '%s  %s\n' "$GC_STOCK_SHA256" "$GC_CI_ROOT/stock" | sha256sum --check --strict
+          chmod 755 "$GC_CI_ROOT/stock"
+          chmod 755 "$GC_CI_ROOT/fixture"
+      - name: Observe the three stock lifecycle paths
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate'
+        env:
+          GC_GUARD_FIXTURE_SHA256: ${{ inputs.fixture_sha256 }}
+        run: |
+          set -eu
+          gc_native_sha="$(sha256sum "$GC_CI_ROOT/helper" | cut -d' ' -f1)"
+          gc_failed=0
+          for gc_case in v1-legacy v2-legacy v2-paginated; do
+            gc_mode="${gc_case%-*}"
+            gc_history="${gc_case#*-}"
+            gc_root="$(mktemp -d /tmp/gc-root-closure-XXXXXX)"
+            trap 'rm -rf -- "$gc_root"' EXIT
+            if "$UV_PROJECT_ENVIRONMENT/bin/python" native/helper/tests/stock_spawn_lifecycle.py \
+              --root "$gc_root" --mode "$gc_mode" --history-mode "$gc_history" \
+              --stock "$GC_CI_ROOT/stock" --stock-sha256 "$GC_STOCK_SHA256" \
+              --fixture "$GC_CI_ROOT/fixture" --fixture-sha256 "$GC_GUARD_FIXTURE_SHA256" \
+              --native "$GC_CI_ROOT/helper" --native-sha256 "$gc_native_sha" > "$GC_CI_ROOT/stock-$gc_case.json"; then
+              printf '%s: observed\n' "$gc_case" >> "$GITHUB_STEP_SUMMARY"
+            else
+              rm -f -- "$GC_CI_ROOT/stock-$gc_case.json"
+              printf '%s: failed\n' "$gc_case" >> "$GITHUB_STEP_SUMMARY"
+              gc_failed=1
+            fi
+            rm -rf -- "$gc_root"
+            trap - EXIT
+          done
+          test "$gc_failed" -eq 0
+      - name: Retain bounded stock receipt
+        if: ${{ always() && env.GC_CI_ROOT != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stock-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ env.GC_CI_ROOT }}/source-commit.txt
+            ${{ env.GC_CI_ROOT }}/native-reuse.json
+            ${{ env.GC_CI_ROOT }}/stock-v1-legacy.json
+            ${{ env.GC_CI_ROOT }}/stock-v2-legacy.json
+            ${{ env.GC_CI_ROOT }}/stock-v2-paginated.json
+          if-no-files-found: warn
+          retention-days: 3
+      - name: Remove only owned job resources
+        if: always()
+        run: |
+          set -eu
+          if [ -n "${GC_CI_ROOT:-}" ]; then
+            case "$GC_CI_ROOT" in
+              "$RUNNER_TEMP"/codex-session-gc-stock.*) rm -rf -- "$GC_CI_ROOT" ;;
+              *) exit 1 ;;
             esac
           fi
 

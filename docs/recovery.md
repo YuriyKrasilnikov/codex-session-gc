@@ -70,6 +70,15 @@ settle ownership without inventing an original clean-shutdown event. Reviewed
 roots without a journal unit remain skipped; they are not freshly observed. A
 confirmed unit alongside skipped or undispatched work keeps the operation partial.
 
+For older receipts whose derived effects require the original profile consumer,
+current status can report schema-neutral saved lifecycle evidence while marking
+those details `original_consumer_required`. Use the retained original consumer
+for detailed effects. A suggested consumer action is available only when its
+installation identity can be verified; otherwise locate and verify the original
+consumer yourself. The current consumer does not automatically launch it or
+convert the receipt. An unresolved older receipt may remain unknown if its
+original consumer cannot establish the required observations.
+
 A receipt-based effects report counts recorded removed physical files and their
 logical bytes when validated saved evidence supports the attribution; a proven
 undispatched unit has zero recorded removals.
