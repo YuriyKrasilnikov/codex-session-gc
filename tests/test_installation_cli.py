@@ -342,9 +342,18 @@ def test_tls_redirect_downgrade_is_refused_before_second_connection(
 ) -> None:
     """A server cannot redirect the installer to an insecure endpoint."""
     calls: list[str] = []
+    aborted: list[bool] = []
 
     class Writer:
         """Provide the transport writer interface without network IO."""
+
+        def __init__(self) -> None:
+            """Expose the writer-owned transport."""
+            self.transport = self
+
+        def abort(self) -> None:
+            """Record abort of the unread redirect response."""
+            aborted.append(True)
 
         def write(self, _data: bytes) -> None:
             """Accept the request."""
@@ -382,6 +391,7 @@ def test_tls_redirect_downgrade_is_refused_before_second_connection(
 
     asyncio.run(task())
     _require(calls == ["api.github.com"], "redirect opened another connection")
+    _require(aborted == [True], "unread redirect response was not aborted")
 
 
 @pytest.mark.parametrize("kind", ["wrong-ref", "wrong-tag", "missing-sha", "wrong-type"])
