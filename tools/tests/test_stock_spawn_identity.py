@@ -50,3 +50,44 @@ def test_stock_identity_checks_pin_and_bytes(
     if _PROBE.qualified_stock_identity(unpinned, unpinned_sha):
         message = "unpinned executable accepted with matching digest"
         raise AssertionError(message)
+
+
+def test_stock_0177_has_explicit_identity() -> None:
+    """The target producer identity remains an explicit pin."""
+    if _PROBE.STOCK_SHA256_BY_VERSION["0.177.0"] != (
+        "42b62f90ba13d5ab88e4211b61af5b3bb0c7b2949fa2d5407f60953621c130b9"
+    ):
+        message = "target stock pin differs"
+        raise AssertionError(message)
+
+
+def test_verified_features_exclude_unselected_values() -> None:
+    """Only checked booleans enter the compact producer result."""
+    values = {
+        "multi_agent": True,
+        "multi_agent_v2": False,
+        "plugins": False,
+        "local_thread_store_compression": False,
+        "background_paginated_rollout_migration": False,
+        "secret": "do-not-record",
+    }
+    result = _PROBE.verified_features(values, "v1")
+    if result != {key: value for key, value in values.items() if key != "secret"}:
+        message = "effective feature projection differs"
+        raise AssertionError(message)
+    values["plugins"] = True
+    try:
+        _PROBE.verified_features(values, "v1")
+    except RuntimeError:
+        return
+    message = "incorrect effective configuration accepted"
+    raise AssertionError(message)
+
+
+def test_stock_01771_has_explicit_identity() -> None:
+    """The retargeted producer retains its independently observed byte pin."""
+    if _PROBE.STOCK_SHA256_BY_VERSION["0.177.1"] != (
+        "601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40"
+    ):
+        message = "target stock pin differs"
+        raise AssertionError(message)
