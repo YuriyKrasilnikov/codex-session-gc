@@ -1,0 +1,4 @@
+--- /dev/null
++++ b/codex-rs/state/thread_history_migrations/0010_thread_turn_client_id.sql
+@@ -0,0 +1 @@
++ALTER TABLE thread_turns ADD COLUMN client_turn_id TEXT;

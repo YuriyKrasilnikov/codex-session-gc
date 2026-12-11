@@ -107,7 +107,7 @@ class Declaration(BaseModel):
 def schema_version(helper: QualifiedHelperContract) -> int:
     """Identify the exact declared state migration version; full identity remains hashed."""
     state = next(database for database in helper.databases if database.kind is DatabaseKind.STATE)
-    return max((migration[0] for migration in state.migrations), default=0)
+    return max((migration[0] for migration in state.variants[0].migrations), default=0)
 
 
 @dataclass(frozen=True)

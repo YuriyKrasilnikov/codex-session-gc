@@ -27,6 +27,8 @@ STOCK_SHA256_BY_VERSION = {
     '0.171.0': 'b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0',
     '0.172.0': 'ad83b94c093f0cdd8176a6bc8005a461bdf23a759863e157d40f562b8a9d664d',
     '0.173.0': 'fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63',
+    '0.177.0': '42b62f90ba13d5ab88e4211b61af5b3bb0c7b2949fa2d5407f60953621c130b9',
+    '0.177.1': '601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40',
 }
 MAX_TRACE = 16 * 1024 * 1024
 MAX_RPC_LINE = 4 * 1024 * 1024
@@ -45,6 +47,15 @@ def qualified_stock_identity(path: Path, expected_sha256: str) -> bool:
 def require(value: object, message: str) -> None:
     if not value:
         raise RuntimeError(message)
+
+
+def verified_features(features: dict[str, object], mode: str) -> dict[str, object]:
+    expected = {'multi_agent': True, 'multi_agent_v2': mode == 'v2',
+                'plugins': False, 'local_thread_store_compression': False,
+                'background_paginated_rollout_migration': False}
+    require(all(features.get(key) is value for key, value in expected.items()),
+            'effective stock configuration differs')
+    return {key: features[key] for key in expected}
 
 
 @contextlib.contextmanager
@@ -270,12 +281,12 @@ def closure(home: Path, parent: str) -> list[tuple[str, str, str]]:
 def observe_threads(home: Path, identifiers: tuple[str, str]) -> list[dict[str, object]] | None:
     with sqlite3.connect((home / 'state_5.sqlite').as_uri() + '?mode=ro', uri=True, timeout=0) as db:
         db.execute('PRAGMA query_only=ON')
-        rows = db.execute('SELECT id,source,rollout_path FROM threads WHERE id IN (?,?)', identifiers).fetchall()
+        rows = db.execute('SELECT id,source,rollout_path,history_mode FROM threads WHERE id IN (?,?)', identifiers).fetchall()
     if len(rows) < 2:
         return None
     require(len(rows) == 2, 'ambiguous stock thread rows')
     observed = []
-    for identifier, source, raw_path in rows:
+    for identifier, source, raw_path, history_mode in rows:
         raw = Path(raw_path)
         require(raw.is_absolute() and raw.is_relative_to(home), 'rollout path is outside the disposable home')
         require(not raw.is_symlink(), 'rollout path is a symlink')
@@ -289,7 +300,7 @@ def observe_threads(home: Path, identifiers: tuple[str, str]) -> list[dict[str, 
         require(first_line.endswith(b'\n') and len(first_line) <= 1024 * 1024, 'stock header unavailable')
         envelope = json.loads(first_line)
         require(envelope.get('type') == 'session_meta' and envelope.get('payload', {}).get('id') == identifier, 'stock header identity differs')
-        observed.append({'id': identifier, 'sql_source': source,
+        observed.append({'id': identifier, 'sql_source': source, 'history_mode': history_mode,
                          'header_source': envelope['payload'].get('source'),
                          'session_id': envelope['payload'].get('session_id'),
                          'context_window': envelope['payload'].get('context_window')})
@@ -405,9 +416,20 @@ def main() -> None:
     root = args.root.resolve(strict=True)
     require(root.name.startswith('gc-root-closure-') and root.parent == Path('/tmp')
             and not any(root.iterdir()), 'root must be an empty task-owned probe directory')
+    actual_stock_sha256 = digest(args.stock)
     require(qualified_stock_identity(args.stock, args.stock_sha256)
+            and actual_stock_sha256 == args.stock_sha256
             and digest(args.fixture) == args.fixture_sha256
             and digest(args.native) == args.native_sha256, 'qualified executable identity differs')
+    version_process = subprocess.run([str(args.stock), '--version'], cwd=root,
+        env={'PATH': '/usr/bin:/bin', 'HOME': str(root), 'CODEX_HOME': str(root)},
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20, check=False)
+    require(version_process.returncode == 0 and len(version_process.stdout) <= 128,
+            'stock version observation failed')
+    version_line = version_process.stdout.decode('utf-8', errors='strict').strip()
+    versions = [version for version, pin in STOCK_SHA256_BY_VERSION.items() if pin == actual_stock_sha256]
+    require(len(versions) == 1 and version_line == 'codex-cli ' + versions[0],
+            'stock version and pinned bytes disagree')
     home = root / 'home'
     require(not home.exists(), 'probe home already exists')
     home.mkdir(mode=0o700)
@@ -447,6 +469,11 @@ def main() -> None:
         response = rpc.request('initialize', {'clientInfo': {'name': 'disposable-spawn-witness', 'version': '1'}, 'capabilities': {'experimentalApi': True}})
         require('result' in response, 'initialize failed')
         rpc.send({'method': 'initialized', 'params': {}})
+        config = rpc.request('config/read', {'includeLayers': True, 'cwd': str(home)})
+        require('result' in config, 'effective config unavailable')
+        features = config['result']['config']['features']
+        effective_features = verified_features(features, args.mode)
+        trace.add({'event': 'effective_features', 'features': effective_features})
         start = {'model': 'local-inert', 'modelProvider': 'inert', 'cwd': str(home), 'ephemeral': False, 'historyMode': args.history_mode, 'approvalPolicy': 'never', 'sandbox': 'read-only'}
         parent_response = rpc.request('thread/start', start)
         require(parent_response['result']['thread']['historyMode'] == args.history_mode,
@@ -481,6 +508,28 @@ def main() -> None:
                 break
             time.sleep(0.2)
         require(observations is not None, 'stock thread materialization deadline exceeded')
+        observed_modes = {row['id']: row['history_mode'] for row in observations}
+        expected_child_mode = 'paginated' if args.mode == 'v1' else args.history_mode
+        require(observed_modes == {parent: args.history_mode, child: expected_child_mode},
+                'persisted parent or child history mode differs')
+        history_path = home / 'thread_history_1.sqlite'
+        if expected_child_mode == 'paginated':
+            deadline = time.monotonic() + 15
+            while not history_path.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            require(history_path.exists(), 'paginated stock history database is absent')
+        history_migration = None
+        if history_path.exists():
+            with sqlite3.connect(history_path.as_uri() + '?mode=ro', uri=True, timeout=1) as db:
+                db.execute('PRAGMA query_only=ON')
+                history_migration = db.execute(
+                    'SELECT version,description,success,hex(checksum) FROM _sqlx_migrations ORDER BY version DESC LIMIT 1'
+                ).fetchone()
+            if versions[0] in ('0.177.0', '0.177.1'):
+                require(history_migration == (10, 'thread turn client id', 1,
+                    '235F53959D17B0CBDDB2D91311DC64864C07DC9A71A2DA1350348DC0A8334FDDFA9788811843D1B5B421EB1FB967CEB7'),
+                    'stock history migration identity differs')
+        trace.add({'event': 'history_migration', 'latest': history_migration})
         require(len(closure(home, parent)) == server.spawn_limit, 'unexpected spawn closure')
         trace.add({'event': 'materialized_threads', 'rows': observations})
         trace.add({'event': 'before_archive_closure', 'rows': closure(home, parent)})
@@ -689,7 +738,7 @@ def main() -> None:
                 require(not server_thread.is_alive(), 'loopback server did not terminate')
     if signal_state['interrupted']:
         raise KeyboardInterrupt('probe was interrupted')
-    print(json.dumps({'status': status, 'trace_sha256': digest(trace.path), 'model': 'scripted_loopback', 'stock_sha256': args.stock_sha256, 'fixture_sha256': args.fixture_sha256, 'native_sha256': args.native_sha256, 'mode': args.mode, 'history_mode': args.history_mode, 'turn_outcome': args.turn_outcome, 'scope': 'stock clean archive, guarded admission and direct native child-only apply'}))
+    print(json.dumps({'status': status, 'trace_sha256': digest(trace.path), 'model': 'scripted_loopback', 'stock_sha256': actual_stock_sha256, 'stock_version': versions[0], 'effective_features': effective_features, 'fixture_sha256': args.fixture_sha256, 'native_sha256': args.native_sha256, 'mode': args.mode, 'history_mode': args.history_mode, 'child_history_mode': expected_child_mode, 'history_migration': history_migration, 'turn_outcome': args.turn_outcome, 'scope': 'stock clean archive, guarded admission and direct native child-only apply'}))
 
 
 if __name__ == '__main__':
