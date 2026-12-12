@@ -52,6 +52,22 @@
               "ref": "refs/tags/rust-v0.177.1"
             }
           }
+        },
+        {
+          "qualification": {
+            "report_sha256": "211f24bf923054f0337b33c8985bcf7bc6dff6a83a4f06a8d1ff5299ef0bff73",
+            "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.3 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope."
+          },
+          "reason": null,
+          "record_sha256": "d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "58a34cdec07973026e933ce8ee6d436df11d22b9",
+              "ref": "refs/tags/rust-v0.177.3"
+            }
+          }
         }
       ],
       "execution": {
@@ -75,7 +91,11 @@
     {
       "sha256": "6df042b6ac53cd18feb0127a727ee507787581d012fb54e01711a0c95fe2d047",
       "size": 6789
+    },
+    {
+      "sha256": "d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678",
+      "size": 6509
     }
   ],
-  "revision": 2
+  "revision": 3
 }

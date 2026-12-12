@@ -1,0 +1,93 @@
+{
+  "conditions": [
+    {
+      "description": "Selected work is technically stopped in the observed local persistent stock workflows. Cleanup holds maintenance and complete root and actual spawn-descendant writer ownership through fresh validation. Independent work may continue."
+    },
+    {
+      "description": "Related selected-thread metadata updates and dependency-reference publication, including a new fork history reference, must finish before cleanup. Acquiring a writer guard does not independently certify their completion."
+    },
+    {
+      "description": "The selected rollout locations and every affected database and log location use the qualified local filesystem and cooperative writer and SQLite locks."
+    },
+    {
+      "description": "No NFS or cross-host filesystem behavior is covered, and no offline database cutover or arbitrary operator replacement may run concurrently."
+    },
+    {
+      "description": "A catalogue activity label, age or a writer-lock observation alone does not certify quiescence; exact native ownership and fresh execution checks remain required."
+    },
+    {
+      "description": "This scoped assessment does not certify historical-body integrity, a complete Core lifecycle, generic Rust equivalence or the source and signature of an observed producer binary."
+    },
+    {
+      "description": "This record does not establish producer binary identity, verify its own origin, prove current quiescence or authorize a cleanup operation."
+    },
+    {
+      "description": "The actual producer and helper use matching qualified roots for the state database, companion databases, logs and selected rollout locations. Neither this record nor the helper request independently observes that the producer uses those locations."
+    },
+    {
+      "description": "Ordinary cache, plugin, process and output paths do not alias selected storage locations."
+    },
+    {
+      "description": "Applies only to stopped selected local persistent work on qualified Linux x86_64. Derived turn metadata cache and separate Guardian V3 storage are outside declared effects."
+    },
+    {
+      "description": "The assessment covers the stated stopped-work scope only. Cleanup while selected metadata or reference publication is pending, and the complete producer cancellation lifecycle, are outside the assessment."
+    },
+    {
+      "description": "Stock producer cases used a scripted local provider; V1 legacy, V2 legacy and V2 paginated cases exercised stopped selected-child cleanup. Fixture-based native cases and earlier producer observations have their separately stated scope."
+    },
+    {
+      "description": "Separate Guardian V3 storage and specialized Guardian owner policy, live realtime transport, and actual rollback materialization or migration are outside this assessment."
+    },
+    {
+      "description": "The derived turn metadata cache is outside cleanup effects; cached steering text, local image paths and search metadata may remain."
+    },
+    {
+      "description": "The source comparison is bounded to exact 0.177.1 and 0.177.3 commits. Model and provider catalog behavior changed; the comparison does not establish complete source equivalence or all-provider runtime behavior."
+    }
+  ],
+  "coverage_complete": true,
+  "coverage_gaps": [],
+  "execution": {
+    "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+    "native_inputs_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde",
+    "profile_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b"
+  },
+  "record_version": 1,
+  "report_sha256": "f0e14df5ba9f4a4d1e66a9ebee802ace33b2dc90a71383f73c94f533b665ec21",
+  "review": {
+    "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.3 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope.",
+    "source": "Comparison of exact source changes and three recorded stock outcomes with the matched helper and profile identities, within the stated stopped-work boundary."
+  },
+  "source_origin": {
+    "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.3 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope.",
+    "source": "https://github.com/openai/codex/tree/58a34cdec07973026e933ce8ee6d436df11d22b9"
+  },
+  "status": "supported_within_scope",
+  "target": {
+    "observed_binary_sha256": "09896056e5ecc23fa753f5bc300cdde6bf0226f5d09aa2fe9f3e7271bfc72d5e",
+    "repository": "openai/codex",
+    "source": {
+      "commit": "58a34cdec07973026e933ce8ee6d436df11d22b9",
+      "ref": "refs/tags/rust-v0.177.3"
+    }
+  },
+  "witnesses": [
+    {
+      "reference": "codex-0.177.3-v1-legacy:sha256:d5404de3b4ea4c2f3ce5963811a76be1d95544c75416259978eb5e535c5aa905",
+      "scope": "Scripted local provider observation of stock clean archive, guarded admission and direct native cleanup of the selected stopped child."
+    },
+    {
+      "reference": "codex-0.177.3-v2-legacy:sha256:ef452239ddb04e6730d65b72c734f443ada3d353dfdc5edc00e07eca7b1d9fa9",
+      "scope": "Scripted local provider observation of stock clean archive, guarded admission and direct native cleanup of the selected stopped child."
+    },
+    {
+      "reference": "codex-0.177.3-v2-paginated:sha256:88269d27d81f50b756ff4b31ccec2c74229a8f30ef8e4913f55ad017fcfa9d3e",
+      "scope": "Scripted local provider observation of stock clean archive, guarded admission and direct native cleanup of the selected stopped child."
+    },
+    {
+      "reference": "producer-source-comparison:sha256:f0e14df5ba9f4a4d1e66a9ebee802ace33b2dc90a71383f73c94f533b665ec21",
+      "scope": "Exact source comparison identifies model and provider catalog changes and Windows CI changes; storage and lifecycle implementation paths are unchanged in this diff. Complete equivalence is not established."
+    }
+  ]
+}
