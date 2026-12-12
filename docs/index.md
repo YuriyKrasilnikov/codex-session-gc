@@ -56,6 +56,13 @@ and [verify which instance answered](mcp.md#verify-the-actual-connection).
 - [Check an interrupted launcher switch](recovery.md#installer-activation) or
   [inspect an interrupted assessment update](recovery.md#compatibility-update).
 
+## Get help or contribute
+
+[Report a vulnerability privately to the repository owner](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new).
+
+[Report a bug, request a Codex assessment or suggest a feature](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/SUPPORT.md).
+[Set up a checkout and choose tests for a contribution](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/CONTRIBUTING.md).
+
 ## Reference and development
 
 [Cleanup contract](contract.md) · [Architecture](architecture.md) ·

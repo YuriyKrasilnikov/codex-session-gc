@@ -12,6 +12,11 @@ newer, `uv` and GitHub CLI (`gh`). Check that `gh attestation verify --help`
 lists all the options in the verification command below. Use the same shell
 throughout and stop if any command fails.
 
+Use a GitHub CLI account signed in to `github.com` under your normal home
+directory. Staging verifies the bundle in a separate process with prompts
+disabled. It receives neither environment tokens (`GH_TOKEN`, `GITHUB_TOKEN`)
+nor custom `GH_CONFIG_DIR` or `XDG_CONFIG_HOME` settings.
+
 Pick a stable tag from the [release assets](https://github.com/YuriyKrasilnikov/codex-session-gc/releases/latest).
 Independently obtain the full 40-character commit of the **GC assembly**
 on `main` from a trusted release record. This identifies the source used to
@@ -19,7 +24,8 @@ build that release. Do not infer it from the current branch head or the
 download itself. If you cannot establish it, stop here.
 
 Replace the example tag and commit below. Use the absolute paths of your
-trusted executables. Download into a new directory you control.
+trusted executables. Check sign-in privately with the default configuration.
+Keep the account details and command output private.
 
 ```sh
 GC_RELEASE=v0.9.0
@@ -28,6 +34,13 @@ GH=/absolute/path/to/gh
 UV=/absolute/path/to/uv
 PYTHON=/absolute/path/to/python3.14
 GC_INSTALLER="codex-session-gc-installer-${GC_RELEASE#v}.pyz"
+env -u GH_TOKEN -u GITHUB_TOKEN -u GH_CONFIG_DIR -u XDG_CONFIG_HOME \
+  "$GH" auth status --hostname github.com
+```
+
+Once sign-in succeeds, download into a new directory you control.
+
+```sh
 mkdir -m 700 codex-session-gc-download &&
   cd codex-session-gc-download &&
   "$GH" release download "$GC_RELEASE" --repo YuriyKrasilnikov/codex-session-gc \
@@ -54,6 +67,10 @@ Keep the verified file unchanged.
 "$PYTHON" -I "$GC_INSTALLER" --release "$GC_RELEASE" \
   --action stage --gh "$GH" --uv "$UV" --python "$PYTHON"
 ```
+
+If staging reports `verifier_failed` after the installer passed verification,
+[check sign-in again](#verify-the-installer). The first check may have used
+credentials unavailable during staging. Stop if verification still fails.
 
 Check for `staged` and the expected version. Save the returned `installation_id`
 and `release` directory. Staging leaves the current launcher in place.

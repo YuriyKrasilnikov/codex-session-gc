@@ -1,0 +1,29 @@
+name: Suggest a feature
+description: Explain a missing workflow and the outcome you want.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report suspected vulnerabilities or data exposures privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new).
+        Omit real histories, credentials, logs, raw receipts, IDs, paths and session titles.
+        For a lost response, [recover the outcome](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/docs/recovery.md) without repeating cleanup.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Current workflow
+      description: Which interface do you use and where do you get stuck? Include GC and Codex versions and platform if relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired outcome
+      description: Give a minimal example with invented data. What would you expect to see?
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Alternatives and constraints
+      description: What have you considered? Which existing behaviors should stay the same?
