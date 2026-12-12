@@ -102,7 +102,7 @@ def _support_arguments(parser: argparse.ArgumentParser) -> None:
         command = commands.add_parser(name)
         command.add_argument("--installation-id", type=UUID, required=True)
         command.add_argument(
-            "--install-dir", type=Path, default=Path.home() / ".local/share/codex-session-gc"
+            "--install-dir", type=Path, default=Path("~/.local/share/codex-session-gc")
         )
         command.add_argument("--sha256", required=True)
         if name == "import":
@@ -181,6 +181,14 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
+    explain = commands.add_parser(
+        "explain",
+        help="List topics or read guidance offline",
+        allow_abbrev=False,
+        exit_on_error=False,
+    )
+    explain.add_argument("topic", nargs="?", metavar="TOPIC", help="Exact key from the topic list")
+    explain.add_argument("--json", action="store_true")
     commands.add_parser("install", help="Verify, stage and optionally activate a release")
     commands.add_parser("update", help="Verify, stage and optionally activate a release")
     _support_arguments(
@@ -288,6 +296,53 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
         command.add_argument("--online", action="store_true", required=True)
         command.add_argument("--json", action="store_true")
     return parser
+
+
+def _parse_arguments(
+    parser: argparse.ArgumentParser, values: Sequence[str]
+) -> argparse.Namespace | None:
+    """Keep malformed topic arguments out of both parser diagnostics."""
+    if values and values[0] == "explain":
+        # The parent parser handles extra arguments left over by the subparser.
+        parser.exit_on_error = False
+        try:
+            return parser.parse_args(values)
+        except argparse.ArgumentError:
+            sys.stderr.write("Usage: codex-session-gc explain [TOPIC] [--json]\n")
+            return None
+    arguments = parser.parse_args(values)
+    if arguments.command == "plan" and arguments.rule is None and not arguments.closed_work:
+        parser.error("manual plan requires --closed-work")
+    return arguments
+
+
+def _explain(arguments: argparse.Namespace) -> int:
+    """Answer from packaged guidance without opening any storage or receipt."""
+    from codex_session_gc.guidance import all_topics, lookup  # noqa: PLC0415
+
+    if arguments.topic is None:
+        topics = all_topics()
+        if arguments.json:
+            output = json.dumps(
+                {"topics": [{"topic": item.key, "title": item.title} for item in topics]},
+                sort_keys=True,
+            )
+        else:
+            output = "\n".join(
+                [
+                    "Run codex-session-gc explain TOPIC to read offline guidance.",
+                    *(f"  {item.key}  {item.title}" for item in topics),
+                ]
+            )
+    else:
+        try:
+            topic = lookup(arguments.topic)
+        except ValueError as error:
+            sys.stderr.write(f"{error}\n")
+            return INVALID_INPUT_EXIT
+        output = json.dumps(topic.as_dict(), sort_keys=True) if arguments.json else topic.render()
+    sys.stdout.write(output + "\n")
+    return 0
 
 
 def _preview(arguments: argparse.Namespace) -> tuple[dict[str, Any], int]:
@@ -555,10 +610,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     if values and values[0] in ("install", "update"):
         return installer_main(values[1:])
     parser = _parser()
-    arguments = parser.parse_args(values)
-    if arguments.command == "plan" and arguments.rule is None and not arguments.closed_work:
-        parser.error("manual plan requires --closed-work")
+    arguments = _parse_arguments(parser, values)
+    if arguments is None:
+        return INVALID_INPUT_EXIT
     handlers = {
+        "explain": _explain,
         "support": _support,
         "doctor": _doctor,
         "storage": run_storage,
