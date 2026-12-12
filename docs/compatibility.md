@@ -11,157 +11,8 @@ The pinned native source is OpenAI Codex commit
 source profile uses wire 7 for dated and exact-ID selections. Its qualification
 covers the separate helper and the documented storage boundaries.
 
-## 0.9.0 behavior
-
-The supported scope is selected stopped persistent local stock Codex CLI 0.177.1
-work on Ubuntu 26.04 LTS x86_64 with glibc 2.43. Related selected-thread metadata
-updates and history-reference publication must finish before cleanup; acquiring a
-writer guard does not establish that they have finished. Unrelated work can
-continue on the qualified local filesystem. Guardian V3 board storage, live
-realtime transport, actual rollback migration, NFS, cross-host coordination and
-concurrent offline replacement are outside this assessment. Bounded observations
-do not establish the complete producer lifecycle.
-
-The profile uses wire 7 and admits either exact thread-history schema through
-migration 9 or through migration 10 when the optional database is present.
-Other declared databases retain their own exact schema requirements. Cleanup
-does not migrate storage. A matching schema or version alone does not establish
-that a producer or environment is supported; consult the selected assessment
-and its conditions as well as the local observations.
-
-The separate derived `turn_metadata_1.sqlite` cache is outside the cleanup
-profile. Cached steering text, local image paths and search metadata may remain
-after cleanup. A named-path observation does not establish the producer's
-effective root or whether the cache is in use. Cleanup is not complete erasure
-of all derived data.
-
-The compatibility report distinguishes the configured MCP command from an
-actual `compatibility_status` response on the connected server. A configuration
-read does not identify the process serving an existing connection. CLI and
-terminal observations cannot establish that connected server's version; ask the
-server on that connection and reconnect when needed.
-
-## 0.8.0 contract
-
-The bundled `supported_within_scope` assessment covers selected stopped
-persistent local stock Codex CLI 0.173.0 work on the qualified Ubuntu 26.04 LTS
-x86_64 host. It reuses the wire-7 helper, raw profile and native inputs from
-0.7.1. Related selected-thread metadata updates and history-reference
-publication must finish before cleanup; guard acquisition does not certify
-completion. Unrelated work may continue on the qualified local filesystem.
-
-Stock cases with a scripted local provider exercised V1 legacy, V2 legacy and
-V2 paginated histories. They observed live-writer refusal and exact stopped
-child cleanup with retained and unrelated work. An installed CLI Keep case used
-stock-created storage. Retained parent and fork bytes and fresh stock reads were
-observed; a revert produced a distinct physical identity. These are bounded
-observations, not proof of the complete lifecycle or producer build provenance.
-The full automated source comparison remains UNKNOWN.
-
-After selected-child cleanup and cold resume, a separate fixture retained the
-parent and fork settings fields under their explicit configurations. It did not
-measure full rollout byte equality or exercise implicit storage-sender fallback.
-Stock compression and reading were observed after cleanup; cleanup of a
-compressed rollout was not established by that case.
-
-The separate Guardian V3 file-backed board, specialized Guardian owner policy,
-actual rollback materialization and migration, and live realtime transport remain
-outside this assessment. Doctor reports a named-path observation under its
-selected home, but does not establish the producer's effective root, the file's
-use or permission to clean it. NFS, cross-host behavior and concurrent offline
-cutover are also outside the assessment. Retain earlier consumers as long as
-unresolved receipts require them.
-
-## 0.6.1 contract
-
-The bundled `supported_within_scope` record covers selected stopped persistent
-local work produced by stock Codex CLI 0.172.0. This release reuses the qualified
-wire-7 helper, raw profile and execution schemas from 0.6.0. Related metadata
-updates and history-reference publication must finish before cleanup. Unrelated
-work can continue on the same qualified local filesystem.
-
-Disposable stock cases exercised live-writer refusal and one-child removal in V1
-legacy, V2 legacy and V2 paginated trees. Retained parents and branches remained
-readable. An excluded paginated fork kept its provider. After removing only
-the selected child, stock Codex read and resumed both retained histories. A
-separate revert produced distinct logical and physical identities. A stock process projected seeded realtime
-items and re-read the retained projection after exact cleanup. A separate
-stock interruption check observed the accepted test reply in the retained
-parent's next turn. These cases identify the observed storage effects. The
-automated upstream comparison has unresolved source-coverage gaps.
-
-The profile covers the ordinary `agent_message_board_1.sqlite` representation.
-Homes using the additional file-backed Guardian V3 board
-`message_board_guardian_1.sqlite` under the effective SQLite home are outside
-this cleanup assessment. Check the producer's storage and configuration before
-cleanup in such a home. The named file is outside the profile's database list,
-so an apparently matching `doctor` result does not establish its coverage.
-
-The installed CLI, Textual and MCP exercise the shared cleanup path. Stock
-Codex can call the compatibility tool once MCP discovery reports it ready.
-The tool catalogue cache belongs to the running Codex process. After switching
-registrations, a fresh Codex process discovers the newly installed server.
-
-## 0.6.0 contract
-
-The wire-7 helper and profile are qualified against bounded disposable native
-fixtures, including cleanup and Keep. The reissued package bundles a support
-record assessing selected stopped local stock Codex 0.171.0 work as
-`supported_within_scope` under the conditions below. The earlier 0.6.0 package
-bundled `review_required`; its installed record is unchanged. The reissued
-package retains the published helper. The exact helper, profile and
-qualification identity remain bound by the bundled contract.
-
-Observations made after the initial publication and before reissue used the
-published helper SHA-256
-`8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273`
-and stock producer SHA-256
-`b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0`,
-with target source commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`.
-Observed cases include V1 legacy parent, V2 paginated and legacy histories,
-a retained fork provider, and installed CLI, Textual and MCP cleanup. These
-are bounded observations, not proof of producer source equivalence or a
-complete live lifecycle. The full automated source comparison remains UNKNOWN.
-Related selected-thread metadata updates and dependency-reference publication
-must finish before cleanup; writer acquisition does not certify their completion.
-Each affected rollout, SQLite and log location must use a qualified local
-filesystem. NFS, cross-host coordination and concurrent offline replacement are
-outside the scope. The tested host is Ubuntu 26.04 LTS x86_64 with glibc 2.43;
-other environments require qualification.
-
-## 0.5.2 contract
-
-The locally verified 0.5.2 package supports selected stopped local stock Codex
-0.171.0 work within the stated ownership and publication boundaries. The scoped
-source assessment is `supported_within_scope`; the full automated comparison
-remains UNKNOWN and producer source equivalence is not established. The target
-source is commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`; the native helper
-still derives from the pinned `092d3acd` archive and tracked patches.
-
-The contract uses wire 6, exact state migration 64, thread history migration 9
-and the bundled companion schemas. Both the Python application and native
-helper use SQLite 3.54.1. Installed stock witnesses observed clean selected-work
-cases for V1 legacy parent with paginated child, V2 paginated and V2 legacy;
-the V2 parent and child both used the named mode. A retained stock paginated
-fork case excluded its provider from the plan before effects. These observations
-are bounded to the tested cases and do not prove a complete lifecycle guarantee.
-Related selected-thread metadata updates and dependency-reference publication
-must finish before cleanup; writer acquisition does not certify their completion.
-Unknown Guardian sources, including `Internal`, remain protected.
-
-Preserve the consumer named
-by any unresolved older receipt; changing profiles does not migrate receipts.
-
-## 0.5.0 and 0.5.1 contract
-
-The 0.5.0 and 0.5.1 contract uses wire 6 and exact state/companion schemas through state
-migration 62. Its native source is pinned above with tracked storage changes:
-board templates, nullable channel descriptions and attachment metadata are
-included in the qualified schema. The
-qualified cleanup host is Linux x86_64 on Ubuntu 26.04 LTS with glibc 2.43 and
-Python 3.14.7 test oracles. This is a tested deployment, not a minimum-libc or
-cross-platform guarantee. The authoritative artifact identities are in the release
-manifest and the wheel's unchanged `closed_work_contract.json`.
+[Upgrade](#updating-an-installed-release) · [Observe compatibility](#read-only-compatibility-observations) ·
+[Release qualifications](#release-qualifications) · [Maintainer procedure](#maintaining-compatibility-after-a-codex-change)
 
 ## Updating an installed release
 
@@ -170,13 +21,6 @@ including when replacing the earlier 0.6.0 package with the reissued package.
 Download a matched bundle; changing only the helper or only a profile JSON file
 is not an upgrade. Existing receipt consumers must be retained while their
 outcomes remain unresolved.
-
-The 0.5.1 bundled scoped support claim addresses Codex 0.166.0 commit
-`6ff1e1ca3b30fc8b914720681fcf5fe62e95f856` for selected stopped work under the
-conditions in [the cleanup contract](contract.md). The underlying automated
-source comparison remains UNKNOWN; the scoped assessment is a supplied review
-claim, not a general Rust or whole-Core equivalence proof. The installed Codex
-binary has not been independently bound to that source commit.
 
 ## Read-only compatibility observations
 
@@ -335,6 +179,179 @@ wheel and executables. The per-file byte bound and shared cooperative deadline
 apply to those reads; an interrupted wait does not guarantee that an already
 running filesystem operation has stopped immediately.
 Follow the qualification procedure below when an execution contract changes.
+
+## Release qualifications
+
+These version-specific assessments preserve the scope and evidence for each release.
+For current installed-user checks, start with [compatibility observations](#read-only-compatibility-observations).
+
+## 0.9.0 behavior
+
+The bundled baseline assessment for GC 0.9.0 covers selected stopped persistent
+local stock Codex CLI 0.177.1 work on Ubuntu 26.04 LTS x86_64 with glibc 2.43.
+The signed catalog can offer later assessments for this GC release. Use
+[assessment selection](#selecting-an-assessment) to inspect the selected record
+and check for updates. Related selected-thread metadata
+updates and history-reference publication must finish before cleanup; acquiring a
+writer guard does not establish that they have finished. Unrelated work can
+continue on the qualified local filesystem. Guardian V3 board storage, live
+realtime transport, actual rollback migration, NFS, cross-host coordination and
+concurrent offline replacement are outside this assessment. Bounded observations
+do not establish the complete producer lifecycle.
+
+The profile uses wire 7 and admits either exact thread-history schema through
+migration 9 or through migration 10 when the optional database is present.
+Other declared databases retain their own exact schema requirements. Cleanup
+does not migrate storage. A matching schema or version alone does not establish
+that a producer or environment is supported; consult the selected assessment
+and its conditions as well as the local observations.
+
+The separate derived `turn_metadata_1.sqlite` cache is outside the cleanup
+profile. Cached steering text, local image paths and search metadata may remain
+after cleanup. A named-path observation does not establish the producer's
+effective root or whether the cache is in use. Cleanup is not complete erasure
+of all derived data.
+
+The compatibility report distinguishes the configured MCP command from an
+actual `compatibility_status` response on the connected server. A configuration
+read does not identify the process serving an existing connection. CLI and
+terminal observations cannot establish that connected server's version; ask the
+server on that connection and reconnect when needed.
+
+## 0.8.0 contract
+
+The bundled `supported_within_scope` assessment covers selected stopped
+persistent local stock Codex CLI 0.173.0 work on the qualified Ubuntu 26.04 LTS
+x86_64 host. It reuses the wire-7 helper, raw profile and native inputs from
+0.7.1. Related selected-thread metadata updates and history-reference
+publication must finish before cleanup; guard acquisition does not certify
+completion. Unrelated work may continue on the qualified local filesystem.
+
+Stock cases with a scripted local provider exercised V1 legacy, V2 legacy and
+V2 paginated histories. They observed live-writer refusal and exact stopped
+child cleanup with retained and unrelated work. An installed CLI Keep case used
+stock-created storage. Retained parent and fork bytes and fresh stock reads were
+observed; a revert produced a distinct physical identity. These are bounded
+observations, not proof of the complete lifecycle or producer build provenance.
+The full automated source comparison remains UNKNOWN.
+
+After selected-child cleanup and cold resume, a separate fixture retained the
+parent and fork settings fields under their explicit configurations. It did not
+measure full rollout byte equality or exercise implicit storage-sender fallback.
+Stock compression and reading were observed after cleanup; cleanup of a
+compressed rollout was not established by that case.
+
+The separate Guardian V3 file-backed board, specialized Guardian owner policy,
+actual rollback materialization and migration, and live realtime transport remain
+outside this assessment. Doctor reports a named-path observation under its
+selected home, but does not establish the producer's effective root, the file's
+use or permission to clean it. NFS, cross-host behavior and concurrent offline
+cutover are also outside the assessment. Retain earlier consumers as long as
+unresolved receipts require them.
+
+## 0.6.1 contract
+
+The bundled `supported_within_scope` record covers selected stopped persistent
+local work produced by stock Codex CLI 0.172.0. This release reuses the qualified
+wire-7 helper, raw profile and execution schemas from 0.6.0. Related metadata
+updates and history-reference publication must finish before cleanup. Unrelated
+work can continue on the same qualified local filesystem.
+
+Disposable stock cases exercised live-writer refusal and one-child removal in V1
+legacy, V2 legacy and V2 paginated trees. Retained parents and branches remained
+readable. An excluded paginated fork kept its provider. After removing only
+the selected child, stock Codex read and resumed both retained histories. A
+separate revert produced distinct logical and physical identities. A stock process projected seeded realtime
+items and re-read the retained projection after exact cleanup. A separate
+stock interruption check observed the accepted test reply in the retained
+parent's next turn. These cases identify the observed storage effects. The
+automated upstream comparison has unresolved source-coverage gaps.
+
+The profile covers the ordinary `agent_message_board_1.sqlite` representation.
+Homes using the additional file-backed Guardian V3 board
+`message_board_guardian_1.sqlite` under the effective SQLite home are outside
+this cleanup assessment. Check the producer's storage and configuration before
+cleanup in such a home. The named file is outside the profile's database list,
+so an apparently matching `doctor` result does not establish its coverage.
+
+The installed CLI, Textual and MCP exercise the shared cleanup path. Stock
+Codex can call the compatibility tool once MCP discovery reports it ready.
+The tool catalogue cache belongs to the running Codex process. After switching
+registrations, a fresh Codex process discovers the newly installed server.
+
+## 0.6.0 contract
+
+The wire-7 helper and profile are qualified against bounded disposable native
+fixtures, including cleanup and Keep. The reissued package bundles a support
+record assessing selected stopped local stock Codex 0.171.0 work as
+`supported_within_scope` under the conditions below. The earlier 0.6.0 package
+bundled `review_required`; its installed record is unchanged. The reissued
+package retains the published helper. The exact helper, profile and
+qualification identity remain bound by the bundled contract.
+
+Observations made after the initial publication and before reissue used the
+published helper SHA-256
+`8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273`
+and stock producer SHA-256
+`b76a027d6b210f9a8da7aaf321dd235c700f0ef7a794d4a5314b9af6c134f0f0`,
+with target source commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`.
+Observed cases include V1 legacy parent, V2 paginated and legacy histories,
+a retained fork provider, and installed CLI, Textual and MCP cleanup. These
+are bounded observations, not proof of producer source equivalence or a
+complete live lifecycle. The full automated source comparison remains UNKNOWN.
+Related selected-thread metadata updates and dependency-reference publication
+must finish before cleanup; writer acquisition does not certify their completion.
+Each affected rollout, SQLite and log location must use a qualified local
+filesystem. NFS, cross-host coordination and concurrent offline replacement are
+outside the scope. The tested host is Ubuntu 26.04 LTS x86_64 with glibc 2.43;
+other environments require qualification.
+
+## 0.5.2 contract
+
+The locally verified 0.5.2 package supports selected stopped local stock Codex
+0.171.0 work within the stated ownership and publication boundaries. The scoped
+source assessment is `supported_within_scope`; the full automated comparison
+remains UNKNOWN and producer source equivalence is not established. The target
+source is commit `ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`; the native helper
+still derives from the pinned `092d3acd` archive and tracked patches.
+
+The contract uses wire 6, exact state migration 64, thread history migration 9
+and the bundled companion schemas. Both the Python application and native
+helper use SQLite 3.54.1. Installed stock witnesses observed clean selected-work
+cases for V1 legacy parent with paginated child, V2 paginated and V2 legacy;
+the V2 parent and child both used the named mode. A retained stock paginated
+fork case excluded its provider from the plan before effects. These observations
+are bounded to the tested cases and do not prove a complete lifecycle guarantee.
+Related selected-thread metadata updates and dependency-reference publication
+must finish before cleanup; writer acquisition does not certify their completion.
+Unknown Guardian sources, including `Internal`, remain protected.
+
+For 0.5.2, cleanup refuses before effects when a selected `session_model_ids`
+namespace is nonempty and a retained consumer uses it or relevant ownership
+cannot be resolved. Selecting a worker alone does not delete its parent’s
+namespace.
+
+Preserve the consumer named
+by any unresolved older receipt; changing profiles does not migrate receipts.
+
+## 0.5.0 and 0.5.1 contract
+
+The 0.5.1 bundled scoped support claim addresses Codex 0.166.0 commit
+`6ff1e1ca3b30fc8b914720681fcf5fe62e95f856` for selected stopped work under the
+conditions in [the cleanup contract](contract.md). The underlying automated
+source comparison remains UNKNOWN; the scoped assessment is a supplied review
+claim, not a general Rust or whole-Core equivalence proof. The installed Codex
+binary has not been independently bound to that source commit.
+
+
+The 0.5.0 and 0.5.1 contract uses wire 6 and exact state/companion schemas through state
+migration 62. Its native source is pinned above with tracked storage changes:
+board templates, nullable channel descriptions and attachment metadata are
+included in the qualified schema. The
+qualified cleanup host is Linux x86_64 on Ubuntu 26.04 LTS with glibc 2.43 and
+Python 3.14.7 test oracles. This is a tested deployment, not a minimum-libc or
+cross-platform guarantee. The authoritative artifact identities are in the release
+manifest and the wheel's unchanged `closed_work_contract.json`.
 
 ## Maintaining compatibility after a Codex change
 

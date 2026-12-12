@@ -116,12 +116,18 @@ commands do not install GC or authorize cleanup.
 
 ```sh
 codex-session-gc storage --home /absolute/codex-home
-codex-session-gc storage-diagnostics --home /absolute/codex-home --json
+codex-session-gc storage --home /absolute/codex-home --objects missing --json
+codex-session-gc storage-diagnostics --home /absolute/codex-home --thread THREAD_UUID --providers --json
+codex-session-gc catalogue summary --home /absolute/codex-home --rank closed_agent_bytes --json
 ```
 
 Storage reports logical and filesystem-allocated bytes, including data outside
 the session catalogue. Diagnostics explain observed missing objects and
-relationships. In the terminal interface, open **Storage** and choose
+relationships. `--providers` inspects bounded history headers for physical
+dependencies. The catalogue summary ranks projects by `stored_bytes` by default
+in both CLI and MCP. The example ranks observed closed ordinary agent bytes.
+For the same ranking in MCP, pass `rank="closed_agent_bytes"` to
+`catalogue_summary`. In the terminal interface, open **Storage** and choose
 **Problems**. These views inspect storage; they do not select histories for
 removal. Reported stored bytes are not a promise of reclaimed disk space.
 
@@ -141,13 +147,18 @@ one explicitly. The receipt directory must be outside the Codex home.
    size, archive state or type. Enter expands a group and Space toggles a history.
 2. Choose **Review selection** to inspect all selected IDs, including those hidden
    by filters. A contextual parent is not selected automatically.
-3. Review the fresh preview, exact IDs and retention reasons. Type `DELETE` only
+3. Choose **Back** or press Esc, then choose **Preview**. Review the fresh preview, exact
+   IDs and retention reasons. Type `DELETE` and choose **Execute DELETE** only
    when you authorize that selection. Native checks can still refuse or narrow it.
 
-Use **Keep** to protect a history across manual and rule-based cleanup. Restart
-older cleanup clients on a Keep-capable release before relying on the mark. Attached histories may require a separate
-review and receipt before their source can be removed. See the
-[selection and retention contract](docs/contract.md#selection-and-retention).
+Highlight a history and press `k` to set **Keep** or `u` to clear it. Keep
+protects the exact history across manual and rule-based cleanup. Restart older
+cleanup clients on a Keep-capable release before relying on the mark. See
+[Keep commands and recovery](docs/contract.md#protect-a-history-with-keep).
+
+Attached histories may retain their source. Review and remove chosen attachments
+with their own confirmation and receipt, then preview the source again. See
+[attachment cleanup](docs/contract.md#clean-up-an-attachment-and-its-source).
 For repeatable selections, [save a cleanup rule](docs/contract.md#saved-selection-rules).
 
 ## CLI preview and cleanup
@@ -199,11 +210,14 @@ Reconnect the client after changing registration. A configuration read describes
 the configured command, not the server already answering an existing connection.
 Call `compatibility_status` on that connection to observe the responding server.
 
-Use `query_catalogue` and `session_details` to inspect histories. To clean up,
+Use `query_catalogue`, `catalogue_summary` and `session_details` to inspect
+histories. `storage_overview`, `storage_objects`, `storage_diagnostics`,
+`storage_diagnostic_subjects` and `storage_explain` inspect storage. To clean up,
 call `prepare_cleanup` with explicit thread IDs, review its conditional report,
 and explicitly authorize `apply_cleanup` with the returned confirmation fields.
-The digest binds the selection to its confirmation. Apply requires explicit consent. Keep the operation UUID for
-status and recovery. Add `--read-only` to the server arguments for observation
+The digest binds the selection to its confirmation. Apply requires explicit consent.
+Keep the operation UUID for status and recovery. `keep_status` inspects marks, while `keep_set` and
+`keep_clear` change them in cleanup-enabled mode. Add `--read-only` to the server arguments for observation
 without MCP apply or reconciliation. See [observation and confirmation](docs/contract.md#observation-and-confirmation).
 
 ## Results after interruption
@@ -228,10 +242,24 @@ and relationships. MCP sends these to its client, which may include them in
 requests to its configured model provider. Read-only mode limits changes and can still expose this metadata. Share only the minimum redacted diagnostic information
 needed and do not publish raw receipts or conversation transcripts.
 
+## Source checkout
+
+From the root of a source checkout, install the locked dependencies.
+
+```sh
+uv sync --locked
+```
+
+Use `.venv/bin/python -m codex_session_gc` in place of `codex-session-gc`
+in the examples. Cleanup requires the qualified helper from the matching release
+bundle and its absolute path passed with `--helper`. A rebuilt helper with a
+different digest needs separate qualification. See the [native build guide](native/README.md).
+
 ## More information
 
 - [Compatibility and support assessments](docs/compatibility.md)
 - [Cleanup contract](docs/contract.md)
+- [Architecture](docs/architecture.md)
 - [Recovery and upgrades](docs/recovery.md)
 - [Releases](https://github.com/YuriyKrasilnikov/codex-session-gc/releases)
 
