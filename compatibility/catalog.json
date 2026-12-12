@@ -81,6 +81,54 @@
       },
       "manifest_sha256": "7aa812278f64e3cbb26c3182993ad304d021e13c052f9bee2bd204f3790ada49",
       "version": "0.9.0"
+    },
+    {
+      "catalog_client_version": 1,
+      "decisions": [
+        {
+          "qualification": {
+            "report_sha256": "c02b811038aa9e36927e21bb47016dcb76d1aa927e986b01b0aa1f8bb2bc5b54",
+            "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.1 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope."
+          },
+          "reason": null,
+          "record_sha256": "6df042b6ac53cd18feb0127a727ee507787581d012fb54e01711a0c95fe2d047",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "68bee04c62461278e97c4b88a9b04770aaa8539b",
+              "ref": "refs/tags/rust-v0.177.1"
+            }
+          }
+        },
+        {
+          "qualification": {
+            "report_sha256": "b8a9db2d0655b06b1ef6bc680e63da892213c6b6b2d16c4d6496c0d2b9b21ceb",
+            "scope": "Selected technically stopped persistent local stock Codex CLI 0.177.3 work in the observed V1 legacy, V2 legacy and V2 paginated modes on Ubuntu 26.04 LTS x86_64 with glibc 2.43, after related selected-thread metadata and reference publication has completed. The observed stock cleanup cases select a stopped child. Broader producer lifecycle, Guardian V3, specialized Guardian owner policy, live realtime and rollback migration are outside this scope."
+          },
+          "reason": null,
+          "record_sha256": "d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "58a34cdec07973026e933ce8ee6d436df11d22b9",
+              "ref": "refs/tags/rust-v0.177.3"
+            }
+          }
+        }
+      ],
+      "execution": {
+        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "native_inputs_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde",
+        "profile_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b"
+      },
+      "gc_source": {
+        "commit": "012b124bb2f71acf31b390ecea657a1bbbf69633",
+        "ref": "refs/heads/main"
+      },
+      "manifest_sha256": "980682484805bc4fb4f0af74a4ab7550421ce36da51cc6b7f2ad802f74c209df",
+      "version": "0.10.0"
     }
   ],
   "records": [
@@ -97,5 +145,5 @@
       "size": 6509
     }
   ],
-  "revision": 3
+  "revision": 4
 }
