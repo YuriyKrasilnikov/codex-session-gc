@@ -9,6 +9,8 @@
 
 ## Check support for a Codex version
 
+- [Check published support](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
+  for your GC build and exact Codex version before comparing local results.
 - [Check an exact version](compatibility.md#selecting-an-assessment) without changing the selected assessment.
 - [Inspect saved status offline](compatibility.md#inspect-saved-status),
   [select a verified replacement](compatibility.md#select-a-verified-replacement)

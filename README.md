@@ -7,7 +7,8 @@ histories you could remove, see what needs to stay, and protect conversations
 with **Keep**. Clean up stopped local work while unrelated work continues.
 
 **[Review your first project](docs/getting-started.md)** ·
-[Install](#download-and-install) · [All guides](docs/index.md) ·
+[Install](#download-and-install) · [Versioned guides](docs/index.md) ·
+[Online guides](https://YuriyKrasilnikov.github.io/codex-session-gc/guides/) ·
 [Recover a lost result](docs/recovery.md) ·
 [Get help](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/SUPPORT.md) ·
 [Report a vulnerability privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new)
