@@ -85,6 +85,7 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
     (publication / "catalog.sigstore.json").write_bytes(bundle)
     (compatibility / "badge.json").write_bytes(badge)
     (compatibility / "index.html").write_bytes(page)
+    (destination / "index.html").write_bytes(page)
     (compatibility / "current.json").write_text(
         json.dumps(locator, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8"
     )

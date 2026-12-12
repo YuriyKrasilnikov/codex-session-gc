@@ -342,6 +342,7 @@ def _positive_optional(value: str | None) -> int | None:
 def _site_files(site: Path, catalog_hash: str, run_id: int, attempt: int) -> dict[str, Path]:
     base = site / "compatibility"
     return {
+        "root_page": site / "index.html",
         "current": base / "current.json",
         "catalog": base / "snapshots" / catalog_hash / "catalog.json",
         "bundle": base / "publications" / str(run_id) / str(attempt) / "catalog.sigstore.json",

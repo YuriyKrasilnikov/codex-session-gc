@@ -184,6 +184,7 @@ def test_generation_binds_exact_static_objects(
             assembly,
         )
     assert json.loads((site / "compatibility/current.json").read_bytes()) == locator
+    assert (site / "index.html").read_bytes() == (site / "compatibility/index.html").read_bytes()
     assert (
         site / "compatibility/snapshots" / catalog.sha256 / "catalog.json"
     ).read_bytes() == catalog.raw
@@ -393,6 +394,11 @@ def test_prepare_finalize_predeploy_rechecks_site(
     asyncio.run(publication._run(args("verify-stage")))
     asyncio.run(publication._run(args("finalize")))
     asyncio.run(publication._run(args("predeploy")))
+    root_page = site / "index.html"
+    root_page.write_bytes(b"changed root page")
+    with pytest.raises(publication.PublicationError):
+        asyncio.run(publication._run(args("predeploy")))
+    root_page.write_bytes((site / "compatibility/index.html").read_bytes())
     (site / "compatibility" / "unexpected.txt").write_text("not reviewed")
     with pytest.raises(publication.PublicationError):
         asyncio.run(publication._run(args("predeploy")))
