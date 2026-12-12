@@ -158,6 +158,21 @@ def test_preview_names_exact_ids_and_retained_reasons(tmp_path: Path) -> None:
     assert "unknown sizes: 1" in text
 
 
+def test_preview_explains_a_shared_reason_once_and_retains_each_witness(tmp_path: Path) -> None:
+    intent = tasks.Intent(tmp_path, _DATE, (_ROOT,), (_ROOT, _AGENT))
+    report = _report(intent, (_AGENT,))
+    reason = "required_by_retained_consumer"
+    report["retained"] = [
+        {"id": str(_ROOT.value), "reason": reason, "witness": str(witness.value)}
+        for witness in (_UNKNOWN, _AGENT)
+    ]
+    text = "\n".join(ui.preview_lines(report))
+    assert text.count(f"codex-session-gc explain {reason}") == 1
+    assert "explain storage_size" in text
+    for witness in (_UNKNOWN, _AGENT):
+        assert f"witness: {witness.value}" in text
+
+
 def test_result_keeps_per_work_reasons_and_sanitizes_terminal_control() -> None:
     text = ui.result_text(
         {
