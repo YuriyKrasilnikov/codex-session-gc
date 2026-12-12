@@ -89,12 +89,12 @@ and preview exactly which stopped histories you could remove.</p>
 </p>
 <p>Ubuntu 26.04 LTS · x86_64 · glibc 2.43</p>
 <div class="actions">
-<a class="start" href="{REPO}#download-and-install">Verify and install</a>
+<a class="start" href="{ROOT}guides/install/">Verify and install</a>
 <a href="{ROOT}compatibility/">Check compatibility</a>
 </div>
-<a href="{REPO}#inspect-disk-usage">Start a read-only review</a>
+<a href="{ROOT}guides/getting-started/">Start a read-only review</a>
 <p>Lost a cleanup reply? Keep the original receipt.
-<a href="{REPO}/blob/main/docs/recovery.md">Recover without retrying</a>.</p>
+<a href="{ROOT}guides/recovery/#cleanup">Recover without retrying</a>.</p>
 </div>
 <figure class="sample">
 <figcaption><strong>Storage report</strong><small>Synthetic example · excerpt</small></figcaption>
@@ -115,22 +115,23 @@ confirm your saved selection or authorize cleanup.</p>
 <div><h3>Terminal interface</h3>
 <p>Open Storage, compare projects and preview a selection. Stop at Preview to leave
 histories in place.</p>
-<a href="{REPO}#browse-and-select">Browse and select histories</a></div>
+<a href="{ROOT}guides/getting-started/#browse-and-select">Browse and select histories</a></div>
 <div><h3>Command line</h3>
 <p>Use <code>storage</code> to compare allocated space with file sizes.
 These totals include data that cleanup may retain.</p>
-<a href="{REPO}#cli-preview-and-cleanup">Preview with the CLI</a></div>
+<a href="{ROOT}guides/getting-started/#preview-with-the-cli">Preview with the CLI</a></div>
 <div><h3>MCP client</h3>
 <p>Connect a client in read-only mode to inspect projects and review the scope of
 a proposed cleanup.</p>
-<a href="{REPO}#mcp">Set up MCP</a></div>
+<a href="{ROOT}guides/mcp/">Set up MCP</a></div>
 </div>
 </section>
 <nav aria-label="Resources" class="resources">
-<a href="{REPO}#readme">Documentation</a>
+<a href="{ROOT}guides/">Documentation</a>
 <a href="{REPO}/releases">All releases</a>
-<a href="{REPO}/issues">Support on GitHub Issues</a>
+<a href="{REPO}/blob/main/SUPPORT.md">Get help</a>
+<a href="{REPO}/blob/main/CONTRIBUTING.md">Contribute</a>
 <a href="{REPO}/tree/{escape(publisher_source)}">Source repository at publication</a>
 </nav>
 """
-    return page("Review Codex session storage", body, _STYLE, home=True).encode()
+    return page("Review Codex session storage", body, _STYLE, current_path=ROOT).encode()

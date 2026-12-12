@@ -27,6 +27,10 @@ def test_publication_workflow_binds_stage_before_signing_and_deploying() -> None
     attest = text.split("  attest:\n", 1)[1].split("  publish:\n", 1)[0]
     publish = text.split("  publish:\n", 1)[1]
     _require(prepare, ("stage_sha256: ${{ steps.prepare.outputs.stage_sha256 }}",))
+    _before(prepare, "uv sync --locked", "publication prepare")
+    _require(prepare, ("--only-group pages --no-build", '"$RUNNER_TEMP/guide-env/bin/python"'))
+    if "setup-uv" in attest + publish or "guide-env" in attest + publish:
+        pytest.fail("The renderer belongs only in read-only preparation")
     if "id-token: write" in prepare or "attestations: write" in prepare:
         pytest.fail("Preparation must not have attestation permissions")
     _before(attest, "publication verify-stage", "uses: actions/attest@")
@@ -65,6 +69,9 @@ def test_publication_workflow_uses_main_and_serializes_release_refresh() -> None
             "gh workflow run compatibility.yml --repo YuriyKrasilnikov/codex-session-gc --ref main",
             "github.ref == 'refs/heads/main'",
             "compatibility/**",
+            "docs/*.md",
+            "native/README.md",
+            "- README.md",
             "tools/compatibility/publication*.py",
         ),
     )

@@ -18,7 +18,14 @@ from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES
 if TYPE_CHECKING:
     from pathlib import Path
 
-_NAMES = ("catalog.json", "badge.json", "index.html", "home.html", "observations.json")
+_NAMES = (
+    "catalog.json",
+    "badge.json",
+    "index.html",
+    "home.html",
+    "guides.json",
+    "observations.json",
+)
 
 
 class StageError(ValueError):
@@ -33,6 +40,7 @@ class StageFiles:
     badge: bytes
     index: bytes
     home: bytes
+    guides: bytes
     observations: bytes
 
 
@@ -43,7 +51,7 @@ def _fail(message: str) -> NoReturn:
 def _members(stage: StageFiles) -> tuple[bytes, ...]:
     if not isinstance(stage, StageFiles):
         _fail("A typed stage is required.")
-    values = (stage.catalog, stage.badge, stage.index, stage.home, stage.observations)
+    values = (stage.catalog, stage.badge, stage.index, stage.home, stage.guides, stage.observations)
     if any(type(item) is not bytes or not 0 < len(item) <= MANIFEST_MAX_BYTES for item in values):
         _fail("A stage member exceeds its byte bound or is not immutable bytes.")
     return values

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from codex_session_gc.compatibility.catalog import parse_catalog
 from codex_session_gc.installation.provenance import VERIFIER_OUTPUT_LIMIT
+from tools.compatibility.publication_documents import prepare_guides, unpack_guides
 from tools.compatibility.publication_views import render_views
 
 if TYPE_CHECKING:
@@ -29,6 +30,8 @@ def write_generation(  # noqa: PLR0913, PLR0917
     publisher_source: str,
     assemblies: tuple[ProvenAssembly, ...],
     latest: ReleasedAssembly,
+    *,
+    root: Path,
 ) -> dict[str, object]:
     """Write an exclusive generation; signing and remote publication are separate steps."""
     parsed = parse_catalog(catalog.raw)
@@ -37,7 +40,16 @@ def write_generation(  # noqa: PLR0913, PLR0917
         raise ValueError(msg)
     badge, page, home = render_views(parsed, records, assemblies, latest, publisher_source)
     return write_prepared_generation(
-        destination, parsed.raw, badge, page, home, bundle, run_id, run_attempt
+        destination,
+        parsed.raw,
+        badge,
+        page,
+        home,
+        bundle,
+        run_id,
+        run_attempt,
+        root=root,
+        guides=prepare_guides(root, publisher_source),
     )
 
 
@@ -50,6 +62,9 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
     bundle: bytes,
     run_id: int,
     run_attempt: int,
+    *,
+    root: Path,
+    guides: bytes,
 ) -> dict[str, object]:
     """Write exact same-run staged views; the caller must authenticate the stage and bundle."""
     if not destination.is_absolute() or destination.exists() or destination.is_symlink():
@@ -76,6 +91,7 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
         "publication": {"run_id": run_id, "run_attempt": run_attempt},
         "bundle": {"sha256": hashlib.sha256(bundle).hexdigest(), "size": len(bundle)},
     }
+    documents = unpack_guides(root, guides)
     destination.mkdir(mode=0o700)
     compatibility = destination / "compatibility"
     snapshot = compatibility / "snapshots" / parsed.sha256
@@ -90,4 +106,8 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
     (compatibility / "current.json").write_text(
         json.dumps(locator, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8"
     )
+    for relative, data in documents.items():
+        target = destination / relative
+        target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        target.write_bytes(data)
     return locator

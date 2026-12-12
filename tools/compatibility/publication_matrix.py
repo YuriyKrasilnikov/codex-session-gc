@@ -11,7 +11,7 @@ from html import escape
 from typing import TYPE_CHECKING
 
 from codex_session_gc.compatibility.catalog import DecisionState, LookupState, resolve_version
-from tools.compatibility.publication_page import REPO, page
+from tools.compatibility.publication_page import REPO, ROOT, page
 
 if TYPE_CHECKING:
     from codex_session_gc.compatibility.catalog import Catalog, CatalogDecision
@@ -275,7 +275,9 @@ def render_matrix(
     body = f"""<span class="eyebrow">Catalog revision {revision}</span>
 <h1>Codex compatibility</h1>
 <p class="intro">Match your GC build and exact Codex version. Your installation may use a
-different record. <a href="{REPO}/blob/main/docs/compatibility.md">Check local compatibility</a>
+different record.
+<a href="{ROOT}guides/compatibility/#read-only-compatibility-observations">
+Check local compatibility</a>
 and review your selection before authorizing cleanup.</p>
 {jump}{sections}"""
-    return page("Codex compatibility", body, _STYLE)
+    return page("Codex compatibility", body, _STYLE, current_path=f"{ROOT}compatibility/")
