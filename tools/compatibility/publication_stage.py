@@ -18,7 +18,7 @@ from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES
 if TYPE_CHECKING:
     from pathlib import Path
 
-_NAMES = ("catalog.json", "badge.json", "index.html", "observations.json")
+_NAMES = ("catalog.json", "badge.json", "index.html", "home.html", "observations.json")
 
 
 class StageError(ValueError):
@@ -32,6 +32,7 @@ class StageFiles:
     catalog: bytes
     badge: bytes
     index: bytes
+    home: bytes
     observations: bytes
 
 
@@ -42,7 +43,7 @@ def _fail(message: str) -> NoReturn:
 def _members(stage: StageFiles) -> tuple[bytes, ...]:
     if not isinstance(stage, StageFiles):
         _fail("A typed stage is required.")
-    values = (stage.catalog, stage.badge, stage.index, stage.observations)
+    values = (stage.catalog, stage.badge, stage.index, stage.home, stage.observations)
     if any(type(item) is not bytes or not 0 < len(item) <= MANIFEST_MAX_BYTES for item in values):
         _fail("A stage member exceeds its byte bound or is not immutable bytes.")
     return values
@@ -95,7 +96,7 @@ def _read_member(directory: int, name: str) -> tuple[bytes, tuple[int, int, int,
 
 
 def write_stage(path: Path, stage: StageFiles) -> str:
-    """Create an absent stage with four exact members and return its digest."""
+    """Create an absent stage with the exact members and return its digest."""
     values = _members(stage)
     if not path.is_absolute() or path.name in ("", ".", ".."):
         _fail("The stage path must name an absolute task directory.")

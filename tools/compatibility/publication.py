@@ -452,8 +452,8 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
                 attempt,
             )
             try:
-                badge, page = render_views(catalog, records, public, latest, commit)
-                stage = StageFiles(catalog.raw, badge, page, _observation_bytes(observations))
+                badge, page, home = render_views(catalog, records, public, latest, commit)
+                stage = StageFiles(catalog.raw, badge, page, home, _observation_bytes(observations))
                 stage_sha = write_stage(args.stage, stage)
                 sys.stdout.write(
                     json.dumps({"stage_sha256": stage_sha}, separators=(",", ":")) + "\n"
@@ -479,7 +479,7 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
         )
         output = args.site if args.command == "finalize" else scratch / "expected-site"
         write_prepared_generation(
-            output, catalog.raw, stage.badge, stage.index, bundle, run_id, attempt
+            output, catalog.raw, stage.badge, stage.index, stage.home, bundle, run_id, attempt
         )
         if args.command in ("predeploy", "readback"):
             expected = _site_files(output, catalog.sha256, run_id, attempt)
@@ -488,7 +488,7 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
             for key in expected:
                 bound = VERIFIER_OUTPUT_LIMIT if key == "bundle" else MANIFEST_MAX_BYTES
                 if _read(actual[key], bound) != _read(expected[key], bound):
-                    _fail("Prepared static generation differs from the signed stage.")
+                    _fail("Prepared static generation differs from the prepared stage.")
         if args.command == "predeploy":
             *_, observations, _, _, _ = await _observe(
                 root, commit, event, gh, scratch, run_id, attempt, token, genesis_stage=stage

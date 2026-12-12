@@ -118,9 +118,6 @@ jobs:
         run: |
           set -eu
           python3 -m tools.compatibility.publication finalize --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --bundle "$ATTESTATION_BUNDLE" --site "$RUNNER_TEMP/compat-site"
-      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
-        with:
-          path: ${{ runner.temp }}/compat-site
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: compatibility-site
@@ -173,6 +170,9 @@ jobs:
           chmod 0700 -- "$RUNNER_TEMP/compat-site/compatibility/publications/$GITHUB_RUN_ID/$GITHUB_RUN_ATTEMPT"
       - name: Revalidate source, release and publication floor
         run: python3 -m tools.compatibility.publication predeploy --stage "$RUNNER_TEMP/compat-stage" --stage-sha256 "$STAGE_SHA256" --site "$RUNNER_TEMP/compat-site"
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
+        with:
+          path: ${{ runner.temp }}/compat-site
       - id: deploy
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
       - name: Read back the deployed generation

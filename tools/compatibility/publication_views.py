@@ -20,6 +20,7 @@ from codex_session_gc.compatibility.catalog import (
 from codex_session_gc.compatibility.record import ExecutionIdentity
 from codex_session_gc.installation.payload import _LeaseReader, _manifest_first
 from codex_session_gc.installation.provenance import VerifiedArtifact
+from tools.compatibility.publication_home import render_home
 from tools.compatibility.publication_matrix import Build, render_matrix, summarize
 
 if TYPE_CHECKING:
@@ -133,8 +134,8 @@ def render_views(  # noqa: C901
     assemblies: tuple[ProvenAssembly, ...],
     latest: ReleasedAssembly,
     publisher_source: str,
-) -> tuple[bytes, bytes]:
-    """Render the Codex version badge and the full released-consumer matrix.
+) -> tuple[bytes, bytes, bytes]:
+    """Render the Codex version badge, released-consumer matrix and project home.
 
     Each assembly must already have passed provenance verification. The caller is
     responsible for resolving `latest` from GitHub's current stable release and
@@ -208,6 +209,5 @@ def render_views(  # noqa: C901
         "color": "lightgrey" if summary.codex == "—" else "blue",
     }
     document = render_matrix(builds, summary, publisher_source, catalog.revision, assessments)
-    return (
-        json.dumps(badge, ensure_ascii=False, separators=(",", ":")) + "\n"
-    ).encode(), document.encode()
+    badge_json = json.dumps(badge, ensure_ascii=False, separators=(",", ":")) + "\n"
+    return badge_json.encode(), document.encode(), render_home(summary, publisher_source)
