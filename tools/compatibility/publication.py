@@ -40,6 +40,7 @@ from codex_session_gc.installation.provenance import (
 )
 from tools.compatibility.publication_admission import _same_consumer, validate_consumer_assemblies
 from tools.compatibility.publication_candidate import _read, load_candidate
+from tools.compatibility.publication_documents import guide_paths, prepare_guides, unpack_guides
 from tools.compatibility.publication_files import write_prepared_generation
 from tools.compatibility.publication_floor import (
     GENESIS_SHA256,
@@ -339,10 +340,13 @@ def _positive_optional(value: str | None) -> int | None:
     return int(value)
 
 
-def _site_files(site: Path, catalog_hash: str, run_id: int, attempt: int) -> dict[str, Path]:
+def _site_files(
+    root: Path, site: Path, catalog_hash: str, run_id: int, attempt: int
+) -> dict[str, Path]:
     base = site / "compatibility"
     return {
         "root_page": site / "index.html",
+        **{path: site / path for path in guide_paths(root).values()},
         "current": base / "current.json",
         "catalog": base / "snapshots" / catalog_hash / "catalog.json",
         "bundle": base / "publications" / str(run_id) / str(attempt) / "catalog.sigstore.json",
@@ -453,7 +457,14 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
             )
             try:
                 badge, page, home = render_views(catalog, records, public, latest, commit)
-                stage = StageFiles(catalog.raw, badge, page, home, _observation_bytes(observations))
+                stage = StageFiles(
+                    catalog.raw,
+                    badge,
+                    page,
+                    home,
+                    prepare_guides(root, commit),
+                    _observation_bytes(observations),
+                )
                 stage_sha = write_stage(args.stage, stage)
                 sys.stdout.write(
                     json.dumps({"stage_sha256": stage_sha}, separators=(",", ":")) + "\n"
@@ -469,21 +480,31 @@ async def _run(args: argparse.Namespace) -> None:  # noqa: C901, PLR0912
             root, commit, scratch, CatalogLimits(asyncio.get_running_loop().time() + 120)
         )
         if args.command == "verify-stage":
+            unpack_guides(root, stage.guides)
             return
         if args.command == "finalize":
             bundle_path = args.bundle
         else:
-            bundle_path = _site_files(args.site, catalog.sha256, run_id, attempt)["bundle"]
+            bundle_path = _site_files(root, args.site, catalog.sha256, run_id, attempt)["bundle"]
         bundle = await _verify_stage_bundle(
             stage, args.stage, bundle_path, catalog, commit, run_id, attempt, gh
         )
         output = args.site if args.command == "finalize" else scratch / "expected-site"
         write_prepared_generation(
-            output, catalog.raw, stage.badge, stage.index, stage.home, bundle, run_id, attempt
+            output,
+            catalog.raw,
+            stage.badge,
+            stage.index,
+            stage.home,
+            bundle,
+            run_id,
+            attempt,
+            root=root,
+            guides=stage.guides,
         )
         if args.command in ("predeploy", "readback"):
-            expected = _site_files(output, catalog.sha256, run_id, attempt)
-            actual = _site_files(args.site, catalog.sha256, run_id, attempt)
+            expected = _site_files(root, output, catalog.sha256, run_id, attempt)
+            actual = _site_files(root, args.site, catalog.sha256, run_id, attempt)
             _check_site_shape(args.site, actual)
             for key in expected:
                 bound = VERIFIER_OUTPUT_LIMIT if key == "bundle" else MANIFEST_MAX_BYTES

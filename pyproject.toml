@@ -93,6 +93,10 @@ only-include = [
 ]
 
 [dependency-groups]
+pages = [
+    "markdown-it-py==4.2.0",
+    "mdit-py-plugins==0.6.1",
+]
 build = [
     "hatchling==1.32.4",
 ]

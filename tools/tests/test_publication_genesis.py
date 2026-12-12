@@ -174,7 +174,12 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
         )
         observations = prepared[4]
         stage = StageFiles(
-            catalog.raw, b"badge", b"page", b"home", publication._observation_bytes(observations)
+            catalog.raw,
+            b"badge",
+            b"page",
+            b"home",
+            b"guides",
+            publication._observation_bytes(observations),
         )
         deployments.append("the current github-pages environment job")
         checked = await publication._observe(

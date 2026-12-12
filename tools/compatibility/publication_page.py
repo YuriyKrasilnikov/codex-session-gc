@@ -43,7 +43,9 @@ a:hover, summary:hover { text-decoration: underline; text-decoration-thickness: 
   padding: .85rem 0; font-size: .9375rem; font-weight: 600;
 }
 .site-nav a { text-decoration: none; color: var(--ink); padding: .45rem 0 }
-.site-nav a:hover, .site-nav [aria-current] { color: var(--accent); text-decoration: underline }
+.site-nav a:hover { text-decoration: underline }
+.site-nav [aria-current] { color: var(--accent); text-decoration: underline 2px }
+.site-nav [aria-current="location"] { text-decoration-style: dotted }
 .site-nav .brand { margin-right: auto; font: bold 1.1rem var(--mono); letter-spacing: -.04em }
 .brand span {
   background: var(--accent); color: var(--surface); padding: .3rem; border-radius: .4rem }
@@ -51,9 +53,25 @@ a:hover, summary:hover { text-decoration: underline; text-decoration-thickness: 
 """
 
 
-def page(title: str, body: str, styles: str, *, home: bool = False) -> str:
-    """Frame pre-rendered content with navigation valid at both publication paths."""
-    current = ' aria-current="page"'
+def page(
+    title: str,
+    body: str,
+    styles: str,
+    *,
+    current_path: str,
+) -> str:
+    """Frame pre-rendered content with navigation for the published project sections."""
+    guides = f"{ROOT}guides/"
+    install = f"{guides}install/"
+    matrix = f"{ROOT}compatibility/"
+
+    def active(path: str) -> str:
+        if path == current_path:
+            return ' aria-current="page"'
+        if path == guides and current_path.startswith(guides) and current_path != install:
+            return ' aria-current="location"'
+        return ""
+
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
@@ -64,11 +82,12 @@ def page(title: str, body: str, styles: str, *, home: bool = False) -> str:
 <a class="skip" href="#content">Skip to content</a>
 <header class="site-header">
 <nav class="site-nav" aria-label="Project">
-<a class="brand" href="{ROOT}"{current if home else ""}>
+<a class="brand" href="{ROOT}"{active(ROOT)}>
 <span aria-hidden="true">&gt;_</span> codex-session-gc</a>
-<a href="{REPO}#download-and-install">Install</a>
-<a href="{ROOT}compatibility/"{"" if home else current}>Compatibility</a>
-<a href="{REPO}#readme">README</a>
+<a href="{install}"{active(install)}>Install</a>
+<a href="{guides}"{active(guides)}>Guides</a>
+<a href="{matrix}"{active(matrix)}>Compatibility</a>
+<a href="{REPO}/blob/main/README.md">README</a>
 </nav></header>
 <main id="content">{body}</main>
 </body></html>

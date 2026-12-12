@@ -192,6 +192,7 @@ def test_generation_binds_exact_static_objects(
             "b" * 40,
             (prove_assembly(assembly),),
             assembly,
+            root=Path(__file__).resolve().parents[2],
         )
     assert json.loads((site / "compatibility/current.json").read_bytes()) == locator
     home = (site / "index.html").read_text()
@@ -209,10 +210,13 @@ def test_generation_binds_exact_static_objects(
     assert "codex-session-gc storage --home /demo/codex" in home
     assert "Logical 2,400,000 bytes" in home
     assert "Ubuntu 26.04 LTS" in home
-    assert "#download-and-install" in home
-    assert "#inspect-disk-usage" in home
-    assert "/docs/recovery.md" in home
-    assert "/issues" in home
+    assert "/guides/install/" in home
+    assert "/guides/getting-started/" in home
+    assert "/guides/recovery/#cleanup" in home
+    assert "/guides/compatibility/#read-only-compatibility-observations" in matrix
+    assert (site / "guides/index.html").is_file()
+    assert '/blob/main/SUPPORT.md">Get help</a>' in home
+    assert '/blob/main/CONTRIBUTING.md">Contribute</a>' in home
     assert (
         site / "compatibility/snapshots" / catalog.sha256 / "catalog.json"
     ).read_bytes() == catalog.raw
@@ -243,6 +247,7 @@ def test_readback_rejects_mixed_generations(
             "b" * 40,
             (prove_assembly(assembly),),
             assembly,
+            root=Path(__file__).resolve().parents[2],
         )
 
     class Transport:
@@ -297,8 +302,16 @@ def test_new_consumer_requires_matching_live_assembly(
 def test_prepare_finalize_predeploy_rechecks_site(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tools.compatibility import publication
+    from shutil import copyfile
 
+    from tools.compatibility import publication
+    from tools.compatibility.publication_documents import guide_paths
+
+    checkout = Path(__file__).resolve().parents[2]
+    for source in ("README.md", "pyproject.toml", *guide_paths(checkout)):
+        target = tmp_path / source
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(checkout / source, target)
     runner = tmp_path / "runner"
     runner.mkdir()
     monkeypatch.setenv("RUNNER_TEMP", str(runner))
@@ -420,7 +433,26 @@ def test_prepare_finalize_predeploy_rechecks_site(
     asyncio.run(publication._run(args("verify-stage")))
     asyncio.run(publication._run(args("finalize")))
     asyncio.run(publication._run(args("predeploy")))
+    _check_guide_substitutions(args("predeploy"))
     _check_page_substitutions(args("predeploy"))
+
+
+def _check_guide_substitutions(args: Namespace) -> None:
+    from tools.compatibility import publication
+
+    site = args.site
+    guide = site / "guides/index.html"
+    original = guide.read_bytes()
+    guide.write_bytes((site / "guides/install/index.html").read_bytes())
+    with pytest.raises(publication.PublicationError, match="differs from the prepared stage"):
+        asyncio.run(publication._run(args))
+    guide.write_bytes(original)
+    extra = site / "guides/stale.js"
+    extra.write_text("unexpected")
+    with pytest.raises(publication.PublicationError, match="missing or unexpected"):
+        asyncio.run(publication._run(args))
+    extra.unlink()
+    asyncio.run(publication._run(args))
 
 
 def _check_page_substitutions(args: Namespace) -> None:
