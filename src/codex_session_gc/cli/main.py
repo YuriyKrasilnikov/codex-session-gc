@@ -566,6 +566,7 @@ def _catalogue_summary(arguments: argparse.Namespace) -> int:
             sys.stdout.write("Diagnostics: " + ", ".join(report["diagnostics"]) + "\n")
         if report["diagnostics_truncated"]:
             sys.stdout.write("Further diagnostics omitted.\n")
+        sys.stdout.write("Help: codex-session-gc explain project_summary\n")
     return 0
 
 

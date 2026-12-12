@@ -36,6 +36,11 @@ on a physical rollout, replace `--thread THREAD_UUID` with
 `--rollout ROLLOUT_UUID`. Check coverage and truncation before drawing
 conclusions from missing rows. [Trace storage in MCP](mcp.md#investigate-missing-storage).
 
+For `storage --objects missing`, the file name was observed. Its thread ID
+had no match in the observed SQL membership. Incomplete SQL coverage can
+leave that association unknown. Check the current pointer and any provider
+links before interpreting a file as unused.
+
 ### Read a project ranking
 
 The CLI summary returns one page at a time. When JSON includes a non-null
@@ -60,6 +65,12 @@ Stored bytes describe file lengths. Allocated bytes describe filesystem space.
 Even the conditional estimate for selected files cannot predict free space
 after cleanup. Use a fresh storage observation to compare totals afterwards,
 allowing for unrelated activity.
+
+In a preview, `conditional_reclaim_bytes` sums candidate file lengths.
+`shared_retained_bytes` sums the byte lengths of provider files outside
+the candidate set. Each file counts once, even when several candidates
+depend on it directly or indirectly. Keep these figures separate.
+Run `codex-session-gc explain incomplete_size` for help reading lower bounds.
 
 ## Browse and select
 
@@ -96,6 +107,12 @@ Attached histories may retain their source. Review and remove chosen attachments
 with their own confirmation and receipt, then preview the source again. See
 [attachment cleanup](#clean-up-an-attachment-and-its-source).
 For repeatable selections, [save a cleanup rule](#saved-selection-rules).
+
+Filters apply together to each history. A minimum size checks the known
+lower bound. A maximum requires an exact size. A group total still includes
+histories hidden by filters. If no IDs are selected, check the matches first.
+If IDs were selected but no candidates remain, check the preview errors and
+[retention reasons](#why-a-history-stays).
 
 ### Choose an age boundary
 
@@ -139,6 +156,27 @@ Without `--select-thread`, a cutoff is required
 and the request considers the work's root and descendants subject to eligibility
 and retention checks. The preview can differ from the eventual outcome. More
 about selection, ownership and outcomes is in the [cleanup contract](contract.md).
+
+### Why a history stays
+
+Read the retained ID, its reason and any `witness` ID together. For example,
+if a parent shows `retained_descendant`, look up the witness child in the
+retained rows. Its own reason may lead to another history. For a short
+offline explanation, use the exact reason code, for example
+`codex-session-gc explain retained_descendant`. This reads no history data.
+
+- A loaded or active member protects the whole work group, even when idle.
+  Wait for writers to release the work before a fresh preview.
+- Unknown origin or archive state leaves eligibility unresolved. Check the
+  home and release compatibility. Preserve histories with uncertain metadata.
+- A surviving consumer can require an earlier physical version of a provider.
+  Follow the rollout links in storage diagnostics. A logical fork alone
+  does not establish this dependency.
+- Spawn descendants belong to the work group. A Guardian has a separate
+  historical association. Its SQL and header evidence must agree. Selecting
+  its associated parent does not select the Guardian.
+- An [attachment](#clean-up-an-attachment-and-its-source) protects its source
+  even when both are selected. Review them separately.
 
 ### Verify the result
 
