@@ -8,7 +8,9 @@ with **Keep**. Clean up stopped local work while unrelated work continues.
 
 **[Review your first project](docs/getting-started.md)** ·
 [Install](#download-and-install) · [All guides](docs/index.md) ·
-[Recover a lost result](docs/recovery.md)
+[Recover a lost result](docs/recovery.md) ·
+[Get help](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/SUPPORT.md) ·
+[Report a vulnerability privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new)
 
 ## Compatibility
 
@@ -60,7 +62,8 @@ or [save a rule](docs/cleanup.md#saved-selection-rules) for later reviews.
 
 ## Source checkout
 
-[Run from source](docs/install.md#source-checkout) · [Build the native helper](native/README.md)
+[Run from source](docs/install.md#source-checkout) · [Build the native helper](native/README.md) ·
+[Contribute](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/CONTRIBUTING.md)
 
 ## More information
 

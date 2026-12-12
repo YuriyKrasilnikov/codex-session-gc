@@ -1,0 +1,7 @@
+contact_links:
+  - name: Recover a lost cleanup response
+    url: https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/docs/recovery.md
+    about: Inspect the original receipt or operation without repeating cleanup.
+  - name: Report a vulnerability privately
+    url: https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new
+    about: Notify the repository owner of a suspected vulnerability or data exposure.

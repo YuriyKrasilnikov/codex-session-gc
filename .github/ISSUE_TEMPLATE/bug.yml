@@ -1,0 +1,52 @@
+name: Report a bug
+description: Describe unexpected behavior using synthetic data or a redacted outcome.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Lost a response?** [Check the original receipt or MCP operation first](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/docs/recovery.md).
+        Do not repeat cleanup or create a new operation to reproduce the problem.
+
+        This issue is public. [Report suspected vulnerabilities or data exposures privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new).
+        Omit real histories, credentials, logs, raw receipts, IDs, paths and session titles.
+  - type: input
+    id: environment
+    attributes:
+      label: GC version, Codex version and platform
+      description: Include the exact builds if known. Mark unavailable versions as unknown.
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Affected interface
+      options:
+        - Command line
+        - Terminal interface
+        - MCP
+        - Installer
+        - Website or documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: observed
+    attributes:
+      label: Observed behavior
+      description: Summarize the result in your own words. For a lost response, give only the redacted recovery outcome.
+      placeholder: Status remained unknown after a disconnect.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Minimal synthetic example
+      description: Include safe steps if available. Skip this for a lost cleanup response.
+      placeholder: With two invented histories, mark one as Keep and inspect the preview.

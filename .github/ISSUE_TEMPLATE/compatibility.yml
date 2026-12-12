@@ -1,0 +1,41 @@
+name: Request a Codex compatibility assessment
+description: Identify the exact Codex build and GC release you need assessed.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [Check compatibility](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/docs/compatibility.md) first.
+        If a cleanup reply was lost, [recover the outcome](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/docs/recovery.md) without repeating cleanup.
+
+        This issue is public. [Report suspected vulnerabilities or data exposures privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new).
+        Omit real histories, credentials, logs, raw receipts, IDs, paths and session titles.
+  - type: input
+    id: producer
+    attributes:
+      label: Exact Codex version and build
+      description: Include the release channel or revision if available.
+    validations:
+      required: true
+  - type: input
+    id: installation
+    attributes:
+      label: GC release, build and platform
+      description: Give the GC version and release artifact name if available, plus OS and architecture.
+    validations:
+      required: true
+  - type: textarea
+    id: assessment
+    attributes:
+      label: Observed compatibility status
+      description: Name the source (matrix, support check, saved status or doctor) and summarize the result. If unavailable, say what you could check.
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Intended use
+      description: Name the interface and what you expect to do. No cleanup attempt is needed.
+      placeholder: I want to preview a selection in the terminal interface after upgrading Codex.
+    validations:
+      required: true
