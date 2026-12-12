@@ -13,6 +13,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from codex_session_gc.execution.selection_provenance import reviewed_associations
+from codex_session_gc.guidance import lookup
+from codex_session_gc.guidance.recovery import result_key
+from codex_session_gc.guidance.selection import retention_hints
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
 
 
@@ -174,6 +177,8 @@ def preview_lines(report: dict[str, Any]) -> list[str]:
             + (f"; witness: {item['witness']}" if item.get("witness") else "")
             for item in report["retained"]
         ],
+        *retention_hints(item["reason"] for item in report["retained"]),
+        "Help: codex-session-gc explain storage_size",
         *[f"ERROR: {x}" for x in report["errors"]],
         "Native ownership and fresh checks may refuse or narrow this selection.",
     ]
@@ -236,7 +241,7 @@ def effect_summary_lines(report: dict[str, Any]) -> list[str]:
         )
         lines.append(
             f"Observed at: {report.get('observed_at')}; "
-            f"recommended action: {report.get('recommended_action')}"
+            f"recommended action: {clean(report.get('recommended_action'))}"
         )
     elif report.get("recommended_action"):
         if "effects" in report:
@@ -248,8 +253,19 @@ def effect_summary_lines(report: dict[str, Any]) -> list[str]:
         if report.get("observed_at"):
             lines.append(f"Observed at: {clean(report['observed_at'])}")
         lines.append(f"Recommended action: {clean(report['recommended_action'])}")
-    if report.get("recommended_action") == "reconcile" or (
-        "recommended_action" not in report and report["outcome"] in {"unknown", "partial"}
-    ):
-        lines.append("Keep the receipt and reconcile; do not retry automatically.")
+    lines.extend(_recovery_lines(report))
+    return lines
+
+
+def _recovery_lines(report: dict[str, Any]) -> list[str]:
+    """Point to explicit advice without inferring an action from the outcome."""
+    key = result_key(report.get("recommended_action"), report.get("outcome"))
+    if key == "cleanup_result" and report.get("outcome") not in ("confirmed", "refused"):
+        return []
+    lines = []
+    if report.get("outcome") in ("unknown", "partial"):
+        lines.append("Hold dependent changes and do not retry cleanup.")
+    if key not in ("partial", "unknown"):
+        lines.append(lookup(key).next_steps[0])
+    lines.append(f"Help: codex-session-gc explain {key}")
     return lines

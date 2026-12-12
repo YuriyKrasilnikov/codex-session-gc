@@ -16,6 +16,14 @@ on hold while the result is uncertain.
 
 ## Cleanup
 
+For offline help, run `codex-session-gc explain lost_response`. If you have
+a cleanup report, use its `recommended_action` as the topic when it is
+`inspect_receipt`, `original_consumer_required`, `reconcile` or `none`.
+For example, `codex-session-gc explain reconcile` describes the operation
+without running it. If the action is missing or unfamiliar, use
+`codex-session-gc explain cleanup_result`. An `unknown` or `partial`
+outcome alone cannot tell you which action applies.
+
 Find the receipt for the original attempt.
 
 - **CLI** — Use the absolute `--receipt` path from the original command.
