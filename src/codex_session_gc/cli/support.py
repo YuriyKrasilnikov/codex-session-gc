@@ -72,8 +72,24 @@ def _codex_version(value: str) -> str:
 
 def add_support_commands(commands: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Add support actions alongside the existing import and show parsers."""
-    for name in ("check", "update", "status", "reset"):
-        command = commands.add_parser(name)
+    actions = {
+        "check": "Verify and save a catalog observation online without changing the selection.",
+        "update": "Verify the exact assessment online and change the saved selection.",
+        "status": "Inspect the saved selection and last catalog observation offline.",
+        "reset": "Change the saved selection to the bundled assessment.",
+    }
+    for name, description in actions.items():
+        command = commands.add_parser(
+            name,
+            help=description,
+            description=description,
+            epilog=(
+                "For offline guidance run codex-session-gc explain support_status. "
+                "For catalog decisions use the exact topic, for example "
+                "codex-session-gc explain target_unassessed. "
+                "For an unknown support outcome use codex-session-gc explain support_unknown."
+            ),
+        )
         command.add_argument("--install-dir", type=Path)
         command.add_argument("--installation-id", type=UUID)
         command.add_argument("--json", action="store_true")

@@ -4,12 +4,12 @@
 
 from __future__ import annotations
 
-from codex_session_gc.guidance import recovery, selection
+from codex_session_gc.guidance import compatibility, recovery, selection
 from codex_session_gc.guidance.model import Topic
 
 __all__ = ["Topic", "all_topics", "lookup"]
 
-_TOPICS = recovery.TOPICS + selection.TOPICS
+_TOPICS = recovery.TOPICS + selection.TOPICS + compatibility.TOPICS
 _INDEX = {topic.key: topic for topic in _TOPICS}
 if len(_INDEX) != len(_TOPICS):
     message = "Duplicate guidance topic."
