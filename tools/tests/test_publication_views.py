@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import tarfile
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 
 
 async def _candidate_async(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native: str = "c"
 ) -> tuple[ReleasedAssembly, str, dict[str, str]]:
     source_raw = _bundle()
     output = io.BytesIO()
@@ -51,7 +52,7 @@ async def _candidate_async(
             if member.name.endswith("/manifest.json"):
                 value = json.loads(data)
                 value["source_provenance"]["current_delivery_inputs"] = {
-                    "manifest_sha256": "c" * 64
+                    "manifest_sha256": native * 64
                 }
                 data = json.dumps(value).encode()
                 member.size = len(data)
@@ -59,7 +60,7 @@ async def _candidate_async(
                 execution = {
                     "helper_sha256": value["payload"]["codex-session-gc-native"]["sha256"],
                     "profile_sha256": value["wheel_contract_sha256"],
-                    "native_inputs_sha256": "c" * 64,
+                    "native_inputs_sha256": native * 64,
                 }
             target_tar.addfile(member, io.BytesIO(data) if member.isfile() else None)
     raw = output.getvalue()
@@ -93,9 +94,9 @@ async def _candidate_async(
 
 
 def _candidate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, native: str = "c"
 ) -> tuple[ReleasedAssembly, str, dict[str, str]]:
-    return asyncio.run(_candidate_async(tmp_path, monkeypatch))
+    return asyncio.run(_candidate_async(tmp_path, monkeypatch, native))
 
 
 def _catalog_fixture(manifest: str, execution: dict[str, str]) -> tuple[dict[str, Any], bytes]:
@@ -141,7 +142,7 @@ def test_released_exact_consumer_produces_one_paired_view(
 def test_same_version_without_matching_manifest_is_unassessed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assembly, _, _ = _candidate(tmp_path, monkeypatch)
+    assembly, manifest, _ = _candidate(tmp_path, monkeypatch)
     document, raw = _fixture()
     document["consumers"][0]["version"] = VERSION
     catalog = parse_catalog(json.dumps(document).encode())
@@ -160,6 +161,9 @@ def test_same_version_without_matching_manifest_is_unassessed(
         "color": "lightgrey",
     }
     assert b"No assessment for this release." in page
+    assert f"<code>{manifest}</code>".encode() in page
+    assert b"Multiple builds share this version" in page
+    assert document["consumers"][0]["manifest_sha256"].encode() not in page
     assert b"refs/tags/rust-v0.177.1" not in page
 
 
@@ -402,3 +406,155 @@ def test_prepare_finalize_predeploy_rechecks_site(
     (site / "compatibility" / "unexpected.txt").write_text("not reviewed")
     with pytest.raises(publication.PublicationError):
         asyncio.run(publication._run(args("predeploy")))
+
+
+def test_only_latest_manifest_can_supply_badge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old_dir = tmp_path / "old"
+    old_dir.mkdir()
+    old, previous, execution = _candidate(old_dir, monkeypatch)
+    latest, current, _ = _candidate(tmp_path, monkeypatch, "d")
+    document, raw = _catalog_fixture(previous, execution)
+    catalog = parse_catalog(json.dumps(document).encode())
+    with old.lease, latest.lease:
+        badge, page = render_views(
+            catalog,
+            {hashlib.sha256(raw).hexdigest(): raw},
+            (prove_assembly(old), prove_assembly(latest)),
+            latest,
+            "b" * 40,
+        )
+    assert json.loads(badge)["message"] == "—"
+    first, second = page.decode().split(f'<section class="build" id="{previous}">')
+    assert first.index(current) < first.index("Unassessed build")
+    assert "Codex 0.177.1" not in first
+    assert second.index(previous) < second.index("Codex 0.177.1")
+    assert "Supported within scope" in second
+    assert "support check" not in second
+
+
+def _add_target(
+    document: dict[str, Any],
+    raw: bytes,
+    records: dict[str, bytes],
+    version: str,
+    *,
+    repository: str = "openai/codex",
+    reason: str | None = None,
+) -> None:
+    decisions = document["consumers"][0]["decisions"]
+    decision = deepcopy(decisions[0])
+    target = decision["target"]
+    target["repository"] = repository
+    target["source"] = {"commit": "e" * 40, "ref": f"refs/tags/rust-v{version}"}
+    record = json.loads(raw)
+    record["target"].update(target)
+    content = json.dumps(record).encode()
+    digest = hashlib.sha256(content).hexdigest()
+    records[digest] = content
+    decision["record_sha256"] = digest
+    if reason:
+        decision.update(state="withdrawn", reason=reason)
+    document["records"].append({"sha256": digest, "size": len(content)})
+    decisions.append(decision)
+
+
+def test_exact_targets_and_escaped_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assembly, manifest, execution = _candidate(tmp_path, monkeypatch)
+    document, raw = _catalog_fixture(manifest, execution)
+    records = {hashlib.sha256(raw).hexdigest(): raw}
+    scope = "x" * 1024 + "<script>"
+    document["consumers"][0]["decisions"][0]["qualification"]["scope"] = scope
+    _add_target(document, raw, records, "0.177.9")
+    _add_target(document, raw, records, "0.177.10")
+    _add_target(document, raw, records, "0.177.11", reason='Invalid <target> & "ref"')
+    _add_target(document, raw, records, "0.177.12", repository="example/project")
+    _add_target(document, raw, records, "0.177.13-rc.1")
+    catalog = parse_catalog(json.dumps(document).encode())
+    publisher = "b" * 40
+    with assembly.lease:
+        badge, page = render_views(
+            catalog, records, (prove_assembly(assembly),), assembly, publisher
+        )
+    assert json.loads(badge)["message"] == "0.177.10"
+    view = page.decode()
+    assert view.index("Codex 0.177.10") < view.index("Codex 0.177.9") < view.index("Codex 0.177.11")
+    assert "support check --codex-version 0.177.10" in view
+    assert "Codex 0.177.12" not in view
+    assert "https://github.com/example/project" not in view
+    assert "Unlisted targets are unassessed" in view
+    assert "Codex 0.177.2" not in view
+    assert "x" * 1024 + "&lt;script&gt;" in view
+    assert "Invalid &lt;target&gt; &amp; &quot;ref&quot;" in view
+    assert "<script" not in view
+    assert "Related operations must be closed." in view
+    for digest in records:
+        assert f"/blob/{publisher}/compatibility/records/{digest}.json" in view
+
+
+@pytest.mark.parametrize("withdrawn", [False, True])
+def test_same_ref_distinguishes_source_before_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, withdrawn: bool
+) -> None:
+    assembly, manifest, execution = _candidate(tmp_path, monkeypatch)
+    document, raw = _catalog_fixture(manifest, execution)
+    if withdrawn:
+        document["consumers"][0]["decisions"][0].update(state="withdrawn", reason="Old build")
+    records = {hashlib.sha256(raw).hexdigest(): raw}
+    _add_target(document, raw, records, "0.177.1", reason="Other build")
+    catalog = parse_catalog(json.dumps(document).encode())
+    with assembly.lease:
+        badge, page = render_views(
+            catalog, records, (prove_assembly(assembly),), assembly, "b" * 40
+        )
+    assert json.loads(badge)["message"] == ("—" if withdrawn else "0.177.1")
+    _, first, second = page.decode().split('<section class="decision">')
+    assert first.index("a" * 40) < first.index(
+        "Withdrawn" if withdrawn else "Supported within scope"
+    )
+    assert second.index("e" * 40) < second.index("Withdrawn") < second.index("Other build")
+    assert "support check" not in second
+
+
+def test_matching_build_without_decisions_has_no_recommendation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assembly, manifest, execution = _candidate(tmp_path, monkeypatch)
+    document, _ = _catalog_fixture(manifest, execution)
+    document["consumers"][0]["decisions"] = []
+    document["records"] = []
+    catalog = parse_catalog(json.dumps(document).encode())
+    with assembly.lease:
+        badge, page = render_views(catalog, {}, (prove_assembly(assembly),), assembly, "b" * 40)
+    assert json.loads(badge)["message"] == "—"
+    assert b"Unassessed build" in page
+    assert b"support check" not in page
+    assert b"Supported within scope" not in page
+
+
+def test_catalog_only_sibling_requires_visible_manifest_before_support(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assembly, manifest, execution = _candidate(tmp_path, monkeypatch)
+    document, raw = _catalog_fixture(manifest, execution)
+    sibling = deepcopy(document["consumers"][0])
+    sibling["manifest_sha256"] = "f" * 64
+    sibling["decisions"][0]["qualification"]["scope"] = "Superseded build"
+    document["consumers"].append(sibling)
+    catalog = parse_catalog(json.dumps(document).encode())
+    with assembly.lease:
+        badge, page = render_views(
+            catalog,
+            {hashlib.sha256(raw).hexdigest(): raw},
+            (prove_assembly(assembly),),
+            assembly,
+            "b" * 40,
+        )
+    view = page.decode()
+    assert json.loads(badge)["message"] == "0.177.1"
+    assert view.index("Multiple builds share") < view.index(f"<code>{manifest}</code>")
+    assert view.index(f"<code>{manifest}</code>") < view.index("Supported within scope")
+    assert "Superseded build" not in view
