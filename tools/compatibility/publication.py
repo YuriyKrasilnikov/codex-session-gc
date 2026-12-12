@@ -151,8 +151,8 @@ async def _observe(  # noqa: PLR0913, PLR0917
     HttpsTransport,
 ]:
     limits = CatalogLimits(asyncio.get_running_loop().time() + 900)
-    channel = HttpsTransport(purpose="compatibility")
-    releases = HttpsTransport()
+    channel = HttpsTransport(purpose="compatibility", publisher_token=token)
+    releases = HttpsTransport(publisher_token=token)
     await _check_checkout(root, commit, scratch, limits)
     await _current_source(channel, limits, commit)
     await preflight_gh(

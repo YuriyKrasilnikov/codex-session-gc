@@ -10,9 +10,12 @@ import hashlib
 import os
 import re
 import ssl
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, NoReturn, Protocol
 from urllib.parse import urljoin, urlsplit
+
+from codex_session_gc.installation.discovery import STABLE_TAG
+from codex_session_gc.installation.provenance import REPOSITORY
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,6 +23,8 @@ if TYPE_CHECKING:
 
     from codex_session_gc.artifacts import ArtifactIdentity
 
+_PROJECT = f"/repos/{REPOSITORY}"
+_DEPLOYMENTS = f"{_PROJECT}/deployments?environment=github-pages&per_page=3"
 _ALLOWED_HOSTS = frozenset(
     {
         "api.github.com",
@@ -60,22 +65,30 @@ def _fail(message: str) -> NoReturn:
 
 def _compatibility_api_path(path: str, query: str) -> bool:
     """Admit only the publisher's fixed repository metadata routes."""
-    base = "/repos/YuriyKrasilnikov/codex-session-gc"
-    run_path = rf"{re.escape(base)}/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*(/jobs)?"
+    run_path = rf"{re.escape(_PROJECT)}/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*(/jobs)?"
     if re.fullmatch(run_path, path) is not None:
         return (
             query in ("per_page=100", "per_page=100&page=1")
             if path.endswith("/jobs")
             else not query
         )
-    if path == f"{base}/git/ref/heads/main":
+    if path == f"{_PROJECT}/git/ref/heads/main":
         return not query
-    if path == f"{base}/actions/workflows/compatibility.yml/runs":
+    if path == f"{_PROJECT}/actions/workflows/compatibility.yml/runs":
         return query in (
             "branch=main&event=push&status=success&per_page=1",
             "branch=main&event=workflow_dispatch&status=success&per_page=1",
         )
-    return path == f"{base}/deployments" and query == "environment=github-pages&per_page=3"
+    return False
+
+
+def _release_api_path(target: str) -> bool:
+    if target == f"{_PROJECT}/releases/latest":
+        return True
+    for prefix in (f"{_PROJECT}/releases/tags/", f"{_PROJECT}/git/ref/tags/"):
+        if target.startswith(prefix):
+            return STABLE_TAG.fullmatch(target[len(prefix) :]) is not None
+    return re.fullmatch(rf"{re.escape(_PROJECT)}/git/tags/[0-9a-f]{{40}}", target) is not None
 
 
 def _target(
@@ -99,9 +112,10 @@ def _target(
         or any(char in url for char in "\r\n")
     ):
         _fail("Release URL is outside the trusted HTTPS hosts.")
+    target = parsed.path + ("?" + parsed.query if parsed.query else "")
     if purpose == "compatibility":
         if parsed.hostname == "api.github.com":
-            if not _compatibility_api_path(parsed.path, parsed.query):
+            if target != _DEPLOYMENTS and not _compatibility_api_path(parsed.path, parsed.query):
                 _fail("Compatibility URL is outside the fixed project paths.")
         else:
             prefixes = {
@@ -110,7 +124,6 @@ def _target(
             }
             if not parsed.path.startswith(prefixes[parsed.hostname]) or parsed.query:
                 _fail("Compatibility URL is outside the fixed project paths.")
-    target = parsed.path + ("?" + parsed.query if parsed.query else "")
     try:
         target.encode("ascii")
     except UnicodeEncodeError as error:
@@ -213,10 +226,32 @@ class HttpsTransport:
 
     purpose: Literal["installer", "compatibility"] = "installer"
 
+    publisher_token: str | None = field(default=None, repr=False, kw_only=True)
+
     def __post_init__(self) -> None:
         """Reject unrecognized host policies."""
         if self.purpose not in ("installer", "compatibility"):
             _fail("Unknown HTTPS transport purpose.")
+
+        if self.publisher_token is not None and (
+            not isinstance(self.publisher_token, str)
+            or re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", self.publisher_token) is None
+        ):
+            _fail("Invalid publisher credential.")
+
+    def _authorization(self, url: str, host: str, target: str) -> str:
+        if (
+            self.publisher_token is None
+            or host != "api.github.com"
+            or url != f"https://{host}{target}"
+        ):
+            return ""
+        path, _, query = target.partition("?")
+        if self.purpose == "compatibility":
+            allowed = _compatibility_api_path(path, query)
+        else:
+            allowed = _release_api_path(target)
+        return f"Authorization: Bearer {self.publisher_token}\r\n" if allowed else ""
 
     async def get(
         self, url: str, *, limit: int, deadline: float, sink: Callable[[bytes], None]
@@ -238,8 +273,9 @@ class HttpsTransport:
 
     async def _follow(self, url: str, limit: int, sink: Callable[[bytes], None]) -> None:
         context = ssl.create_default_context()
-        for _ in range(6):
+        for hop in range(6):
             host, target = _target(url, purpose=self.purpose)
+            authorization = self._authorization(url, host, target) if hop == 0 else ""
             reader, writer = await asyncio.open_connection(
                 host,
                 443,
@@ -255,6 +291,7 @@ class HttpsTransport:
                         f"GET {target} HTTP/1.1\r\nHost: {host}\r\n"
                         "User-Agent: codex-session-gc-installer\r\n"
                         "Accept: application/vnd.github+json\r\n"
+                        f"{authorization}"
                         "Accept-Encoding: identity\r\nConnection: close\r\n\r\n"
                     ).encode("ascii")
                 )
