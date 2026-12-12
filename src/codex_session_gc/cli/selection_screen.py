@@ -10,6 +10,7 @@ from textual.binding import Binding
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Static
 
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen, help_hint
 from codex_session_gc.cli.summary_display import cwd_label, totals_label
 from codex_session_gc.domain import ThreadId
 
@@ -22,7 +23,7 @@ if TYPE_CHECKING:
 class SelectionScreen(Screen[ThreadId | None]):
     """Show every chosen ID and return only an explicit removal intent."""
 
-    BINDINGS: ClassVar = [Binding("escape", "back", "Back", priority=True)]
+    BINDINGS: ClassVar = [HELP_BINDING, Binding("escape", "back", "Back", priority=True)]
     CSS = """
     SelectionScreen { layout: vertical; }
     #selection-table { height: 1fr; min-height: 0; }
@@ -64,6 +65,7 @@ class SelectionScreen(Screen[ThreadId | None]):
         yield Static("", id="selection-context", markup=False)
         yield Button("Remove selected history", id="remove-selection")
         yield Button("Back", id="selection-back")
+        yield help_hint()
 
     def on_mount(self) -> None:
         """Display one row for each exact selected ID."""
@@ -117,6 +119,24 @@ class SelectionScreen(Screen[ThreadId | None]):
             )
         )
         self.query_one("#selection-context", Static).update(Text(f"{identifier}: {context}"))
+
+    def action_context_help(self) -> None:
+        """Explain the highlighted selection and any hidden or missing rows."""
+        row = self.query_one(DataTable).cursor_row
+        context = "Review selection"
+        topics = []
+        if not self.rows:
+            topics.append("empty_selection")
+        if self.projection.hidden or self.projection.missing:
+            topics.append("hidden_selection")
+        if 0 <= row < len(self.rows):
+            identifier, entry = self.rows[row]
+            context = f"Selected history {identifier.value}"
+            if identifier in self.projection.unavailable_ids:
+                context += " · unavailable"
+            elif entry and entry.stored_bytes is None:
+                topics.append("incomplete_size")
+        self.app.push_screen(HelpScreen(context, *topics, "selection"))
 
     def action_back(self) -> None:
         """Close without changing selection."""
