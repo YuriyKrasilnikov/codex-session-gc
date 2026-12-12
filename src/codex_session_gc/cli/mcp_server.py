@@ -18,14 +18,16 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal, TypedDict, Unpack
+from typing import Annotated, Any, Literal, TypedDict, Unpack
 
 import anyio
 from mcp.server import MCPServer
 from mcp.server.mcpserver.context import Context  # noqa: TC002
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import BeforeValidator
 
-from codex_session_gc import diagnostics
+from codex_session_gc import diagnostics, guidance
 from codex_session_gc._version import __version__
 from codex_session_gc.cli.console_tasks import Intent, async_preview, cutoff_text, parse_cutoff
 from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
@@ -90,6 +92,11 @@ class StatusStartupOptions(TypedDict, total=False):
 
 def _text(value: str) -> str:
     return "".join(char if char.isprintable() else " " for char in value)[:_TEXT]
+
+
+def _topic_input(value: object) -> str:
+    """Keep malformed arguments out of SDK validation messages that include input data."""
+    return value if isinstance(value, str) else ""
 
 
 def _entry(entry: SessionEntry) -> dict[str, Any]:
@@ -775,12 +782,15 @@ def create_server(
             if service.capability is McpCapability.READ_ONLY
             else "Review prepare_cleanup report and confirmation before explicitly calling "
             "apply_cleanup. A digest binds the payload and does not prove human consent. "
-            "After unknown or response loss, use cleanup_status/reconcile_cleanup; "
-            "never create a replacement operation to retry deletion. Attachment guidance is "
+            "After unknown or response loss, check cleanup_status with the original operation_id. "
+            "Only consider reconcile_cleanup if recommended_action is reconcile and writing "
+            "evidence is authorized. "
+            "Never create a replacement operation to retry deletion. Attachment guidance is "
             "advisory: explicitly select child IDs and prepare and authorize that operation "
             "separately. Observe its result, refresh the catalogue, then prepare the exact "
             "source IDs again and obtain separate authorization before applying them."
         )
+        + " Use explain for a retained reason or recommended_action. It grants no permission."
         + (f" Helper unavailable: {service.helper_reason}" if service.helper_reason else "")
         + (
             f" Qualified helper: {helper.path}"
@@ -791,6 +801,31 @@ def create_server(
     annotations = ToolAnnotations(
         read_only_hint=True, destructive_hint=False, open_world_hint=False
     )
+
+    @server.tool(
+        annotations=annotations,
+        description=(
+            "Look up offline help without inspecting storage or performing any action. "
+            "Supply one nonempty topic. Use the exact report.retained[].reason from "
+            "prepare_cleanup, retained[].reason "
+            "from preview_policy or recommended_action from cleanup_status. "
+            "Use lost_response if a cleanup reply is missing. For a specific storage subject "
+            "use storage_explain. Available topics: "
+            + ", ".join(topic.key for topic in guidance.all_topics())
+        ),
+    )
+    # SDK missing-field errors include all arguments. Route omissions through the same
+    # fixed error as malformed and unknown keys using the invalid empty topic.
+    async def explain(
+        topic: Annotated[str, BeforeValidator(_topic_input)] = "",
+    ) -> dict[str, object]:
+        """Explain one public code without access to the server's observation state."""
+        try:
+            return guidance.lookup(topic).as_dict()
+        except ValueError as error:
+            raise ToolError(
+                "Unknown topic. See the topic list in the explain description."
+            ) from error
 
     async def prepare_cleanup(
         snapshot_id: str, thread_ids: list[str], ctx: Context[Any, Any], cutoff: str | None = None

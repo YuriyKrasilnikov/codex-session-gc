@@ -43,6 +43,7 @@ def _terminal(result: dict[str, Any]) -> str:
     if page := result.get("objects"):
         lines.append(f"\nHistory names: {page['total_matching']} matching")
         lines.extend(f"  {item['association']}  {item['display_path']}" for item in page["items"])
+    lines.append("Help · codex-session-gc explain storage")
     return "\n".join(lines)
 
 
@@ -121,6 +122,7 @@ def _diagnostic_terminal(result: dict[str, Any], page: dict[str, Any]) -> str:
     lines.append(f"{page['total_matching']} matching observations")
     if page["next_offset"] is not None:
         lines.append(f"Next page · --offset {page['next_offset']}")
+    lines.append("Help · codex-session-gc explain storage_diagnostics")
     return "\n".join(lines)
 
 

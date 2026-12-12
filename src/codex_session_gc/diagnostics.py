@@ -53,6 +53,8 @@ from codex_session_gc.execution.closed_work_request import (
     validate_database_schema,
 )
 from codex_session_gc.execution.resource_policy import READ_BYTES, TIMEOUT_SECONDS
+from codex_session_gc.guidance import lookup
+from codex_session_gc.guidance.compatibility import doctor_topics
 from codex_session_gc.installation.activation import ActivationError
 from codex_session_gc.installation.helper_observation import (
     HelperObservation,
@@ -86,6 +88,16 @@ class Status(StrEnum):
     MISSING_REQUIRED = "missing_required"
     ABSENT_OPTIONAL = "absent_optional"
     UNKNOWN = "unknown"
+
+
+STATUS_TOPICS = {
+    Status.LOADED: "compatibility",
+    Status.MATCHED: "compatibility",
+    Status.MISMATCH: "doctor_mismatch",
+    Status.MISSING_REQUIRED: "missing_required",
+    Status.ABSENT_OPTIONAL: "absent_optional",
+    Status.UNKNOWN: "doctor_unknown",
+}
 
 
 @dataclass(frozen=True)
@@ -122,6 +134,19 @@ class DoctorReport:
         "SQLite may create or update WAL/SHM files and use ordinary coordination locks; "
         "user tables and histories are not changed or copied."
     )
+
+    @property
+    def artifact_topics(self) -> tuple[str, ...]:
+        """Keep helper checks distinct from storage checks sharing the same status."""
+        helper_key = {
+            Status.UNKNOWN: "helper_unavailable",
+            Status.MISMATCH: "helper_mismatch",
+        }.get(self.helper.status, STATUS_TOPICS[self.helper.status])
+        return (
+            STATUS_TOPICS[self.profile.status],
+            helper_key,
+            *(STATUS_TOPICS[item.status] for item in self.databases),
+        )
 
     @property
     def exit_code(self) -> int:
@@ -496,6 +521,9 @@ def terminal(report: DoctorReport) -> str:
             + json.dumps(report.configured_channel, ensure_ascii=True, default=str)
         )
     _render_runtime(report, lines)
+    for key in doctor_topics(report):
+        topic = lookup(key)
+        lines.append(f"Next: {topic.next_steps[0]} (codex-session-gc explain {key})")
     return "\n".join(lines)
 
 
