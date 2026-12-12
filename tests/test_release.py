@@ -13,10 +13,12 @@ import json
 import os
 import subprocess
 import sys
+import tarfile
 import zipfile
 from pathlib import Path
 
 import pytest
+from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
 
 from codex_session_gc._version import __version__
@@ -24,6 +26,9 @@ from codex_session_gc._version import __version__
 _PROJECT = Path(__file__).resolve().parents[1]
 _DOCUMENTS = (
     "README.md",
+    "docs/index.md",
+    "docs/install.md",
+    "docs/getting-started.md",
     "docs/contract.md",
     "docs/recovery.md",
     "docs/architecture.md",
@@ -160,9 +165,51 @@ def _run(
     )
 
 
+def test_sdist_contains_only_the_public_guides(tmp_path: Path) -> None:
+    """Ship the same guides and examples as the matched bundle, with exact source bytes."""
+    root = tmp_path / "project"
+    for name in (
+        "pyproject.toml",
+        "src/codex_session_gc/_version.py",
+        *_LICENSE_FILES,
+        *_DOCUMENTS,
+    ):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes((_PROJECT / name).read_bytes())
+    (root / "docs/draft.md").write_text("Unlisted draft")
+    built = next(SdistBuilder(str(root)).build(directory=str(tmp_path)))
+    with tarfile.open(built, "r:gz") as archive:
+        members = {
+            member.name.split("/", 1)[1]: member
+            for member in archive.getmembers()
+            if member.isfile()
+        }
+        assert {name for name in members if name.startswith("docs/")} == {
+            name for name in _DOCUMENTS if name.startswith("docs/")
+        }
+        for name in _DOCUMENTS:
+            stream = archive.extractfile(members[name])
+            assert stream is not None
+            with stream:
+                assert stream.read() == (_PROJECT / name).read_bytes()
+
+
+def test_missing_installation_guide_refuses_bundle(tmp_path: Path) -> None:
+    """A checkout missing the linked installation procedure cannot produce a bundle."""
+    tool, wheel, helper, env = _inputs(tmp_path)
+    (tmp_path / "docs/install.md").unlink()
+    output = tmp_path / "release"
+    result = _run(tool, wheel, helper, output, env)
+    assert result.returncode == 2
+    assert "docs/install.md" in result.stderr
+    assert not output.exists()
+
+
 def test_bundle_binds_payload_and_local_wheel_requirement(tmp_path: Path) -> None:
     """Artifact version, hashes, permissions and deterministic manifests survive assembly."""
     tool, wheel, helper, env = _inputs(tmp_path)
+    (tmp_path / "docs/draft.md").write_text("Unlisted draft")
     first, second = tmp_path / "first", tmp_path / "second"
     for output in (first, second):
         result = _run(tool, wheel, helper, output, env)

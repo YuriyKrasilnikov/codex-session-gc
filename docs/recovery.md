@@ -151,8 +151,8 @@ There is no fallback to a retired wire format or automatic journal migration.
    installer arguments. Version 0.4.0 does not provide that command. Open the new
    UI or run a read-only `plan` to check observation of the chosen home.
 5. Before replacing an MCP registration, confirm the old client has no outstanding
-   cleanup calls and retain all unresolved UUIDs/receipts. Use the README registration
-   command with the new Python/helper paths and the same chosen home/receipt roots;
+   cleanup calls and retain all unresolved UUIDs/receipts. Use the [registration command](index.md#mcp)
+   with the new Python/helper paths and the same chosen home/receipt roots;
    then reconnect the client. Re-registering does not resolve an unknown operation.
    A managed installation's reported command also fixes the support application
    directory and installation ID. Later support records can be selected by digest

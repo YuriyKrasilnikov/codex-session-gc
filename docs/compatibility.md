@@ -81,20 +81,31 @@ the source tree. MCP exposes the same read-only information through
 
 ### Selecting an assessment
 
+**Check without changing the selection.** Replace `X.Y.Z` with your exact Codex
+version. `check` contacts the signed channel, verifies the catalog and saves the
+observation. Run `status` alone to read saved information offline.
+
 ```sh
 codex-session-gc support check --codex-version X.Y.Z
-codex-session-gc support update --codex-version X.Y.Z
 codex-session-gc support status
+```
+
+**Select a verified assessment.** Only run this to change the saved selection.
+`update` verifies the catalog and the exact record before saving it for this
+installation. Both `check` and `update` require a separately trusted verifier.
+
+```sh
+codex-session-gc support update --codex-version X.Y.Z
+```
+
+**Return to the bundled assessment.** Only run this to replace the saved
+selection with the bundled assessment. Imported records and receipts remain.
+
+```sh
 codex-session-gc support reset
 ```
 
-`check` explicitly contacts the signed compatibility channel, verifies and
-stores its current catalog observation, and leaves the saved assessment selection
-unchanged. `update` verifies the catalog and the exact selected record before
-saving it for the installation. Both require a separately trusted verifier.
-`status` reads saved information offline; `reset` explicitly selects the bundled
-assessment again. Reset does not delete imported records or receipts. The
-commands accept `--help` for installation selection and other options.
+The commands accept `--help` for installation selection and other options.
 
 A selection binds exact record and verification-context identities to the
 installation; it is not a moving latest release. The catalog associates an exact

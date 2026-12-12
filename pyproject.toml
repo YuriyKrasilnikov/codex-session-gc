@@ -2,7 +2,15 @@
 name = "codex-session-gc"
 dynamic = ["version"]
 description = "Garbage collection tools for Codex session data"
-readme = "README.md"
+readme = { content-type = "text/markdown", text = """
+Codex Session GC helps you inspect disk usage and review Codex sessions before cleanup.
+This wheel requires the native helper from the same build.
+
+Follow the [installation and first review guide](https://github.com/YuriyKrasilnikov/codex-session-gc#readme)
+to verify the installer. For a specific version, choose the matching
+[release](https://github.com/YuriyKrasilnikov/codex-session-gc/releases)
+and consult the README in its bundle.
+""" }
 license = "Apache-2.0"
 license-files = [
     "LICENSE",
@@ -57,6 +65,9 @@ only-include = [
     "src/codex_session_gc",
     "typings",
     "README.md",
+    "docs/index.md",
+    "docs/install.md",
+    "docs/getting-started.md",
     "docs/contract.md",
     "docs/recovery.md",
     "docs/architecture.md",

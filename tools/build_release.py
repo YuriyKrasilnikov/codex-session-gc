@@ -28,6 +28,9 @@ from tools import source_map
 
 DOCUMENTS = (
     "README.md",
+    "docs/index.md",
+    "docs/install.md",
+    "docs/getting-started.md",
     "docs/contract.md",
     "docs/recovery.md",
     "docs/architecture.md",
