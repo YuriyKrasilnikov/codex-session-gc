@@ -4,6 +4,10 @@ The supported operation removes an explicit set of stopped histories while unrel
 Codex work continues. CLI, Textual and MCP use the same selection and native
 execution boundary. Age is an operator-supplied filter, never evidence of inactivity.
 
+[Review a selection](cleanup.md) · [Connect MCP](mcp.md) ·
+[Interpret a saved result](recovery.md#interpreting-outcomes-and-changing-versions) ·
+[Trace implementation ownership](architecture.md)
+
 ## Selection and retention
 
 The caller supplies either an explicit UTC cutoff or a nonempty exact set of thread IDs.
@@ -42,85 +46,29 @@ requires its own explicit authorization.
 
 ## Clean up an attachment and its source
 
-Preview the exact source history. The report identifies observed attachments
-that retain it and their work roots. Select and review the chosen attachments
-explicitly, then authorize their removal separately. Check the first receipt and
-its exact effects before preparing a fresh preview of the original source. A
-surviving attachment or another dependency can still retain it. Authorize source
-removal separately and use a distinct receipt.
-
-The CLI supplies read-only `plan` commands for resolved histories. Each reads
-storage independently. Compare the reported home device and inode and review
-work roots before applying. In Textual, enter the chosen observed child IDs in
-the source review and choose **Preview chosen children**. After confirmed
-attachment removal, choose **Fresh source preview**. In MCP, inspect `attachment_cleanup`, prepare the chosen IDs in a
-separate call, then refresh the catalogue and prepare the original source IDs
-with the original date policy. Review and authorize each confirmation.
+The `attachment_cleanup` report describes observed children and their
+work roots. Discovery grants no authority to delete an attachment.
+[Review the attachment and source separately](cleanup.md#clean-up-an-attachment-and-its-source).
 
 ## Protect a history with Keep
 
-Use the matching helper to set or clear a mark for an exact history ID. Status
-reads the marks in the selected home.
-
-```sh
-codex-session-gc keep set --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
-codex-session-gc keep status --home /absolute/codex-home
-```
-
-To explicitly remove protection from that history, clear its mark.
-
-```sh
-codex-session-gc keep clear --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
-```
-
-In Textual, highlight a history and press `k` to set Keep or `u` to clear it.
-MCP exposes `keep_status` in both modes and `keep_set` and `keep_clear` in
-cleanup-enabled mode. If a response is lost, check status before deciding on a
-further action. Restart older cleanup clients on a Keep-capable release before
-relying on a mark. Keep state lives in `.codex-session-gc/keep.sqlite3` in the
-selected home and should be included when preserving or restoring it. Replacing
-it offline with an older copy can roll marks back.
+The mark belongs to a history, independent of project filters and rule
+membership. [Set, inspect or clear a mark](cleanup.md#protect-a-history-with-keep).
 
 ## Saved selection rules
 
-Save a JSON document outside the Codex home. This example selects closed
-ordinary agents whose last activity was more than 90 days before evaluation.
+A version 1 rule combines predicates with logical AND. Use a nonempty
+`cwd`, a nonempty list of unique `work_roots`, `history_kind`, `agent_status`
+or an age predicate. At least one predicate is required. Duplicate JSON keys
+and unknown fields are invalid.
 
-```json
-{
-  "version": 1,
-  "cwd": "/example/project",
-  "history_kind": "ordinary_agents",
-  "agent_status": "closed",
-  "older_than_days": 90
-}
-```
+- `history_kind` accepts `all`, `main`, `agents`, `ordinary_agents` or `guardians`.
+- `agent_status` accepts `closed`, `open` or `active` and limits the result
+  to ordinary agents. Omit `history_kind` or set it to `ordinary_agents`.
+- `before` takes a timezone-aware ISO timestamp. `older_than_days` takes a
+  positive integer. The two are mutually exclusive.
 
-Use `work_roots` for a list of exact root UUIDs. Combine it with `cwd` to
-restrict histories to both conditions. Choose `before` with a UTC-aware
-timestamp for a fixed boundary, or omit age. A positive `older_than_days`
-uses 24-hour days and displays the effective UTC boundary in each report.
-
-```console
-codex-session-gc plan --online --home /absolute/codex-home --rule /absolute/rule.json --json
-codex-session-gc ui --home /absolute/codex-home --rule /absolute/rule.json
-```
-
-The report shows exact matches, retained histories and conditional deletion
-candidates. Textual uses `r` to start a new evaluation. When proceeding from a
-rule selection to review, Textual refreshes the observed facts, narrows the
-previously selected rule IDs using the frozen cutoff, and prepares one fresh
-confirmation for the surviving selection. Opening a rule and pressing `r` show
-matches without preparing a physical cleanup plan. Press `r` to review newly
-eligible histories with a new clock reference. CLI and MCP policy previews still
-include their full physical result.
-
-MCP `preview_policy` takes the same JSON object as its `rule` argument. To
-refresh a prior evaluation, supply its `prior_ids` and, for an age rule, its
-resolved `prior_cutoff`. Review the surviving IDs before separate exact
-preparation and authorization. An independent manual preparation makes no
-claim about whether those IDs still satisfy a rule. All cleanup uses current
-Keep marks in the matched native helper.
+[Evaluate a rule and review surviving IDs](cleanup.md#saved-selection-rules).
 
 ## Observation and confirmation
 
@@ -159,6 +107,23 @@ Selection totals distinguish exact bytes from known lower bounds and avoid count
 the same physical object twice. Preview receives the selected IDs, not additional
 context rows.
 
+### Read a selection report
+
+| Field | Interpretation |
+| --- | --- |
+| `selected`, `roots`, `cutoff` | Requested IDs, work context and time boundary. A null cutoff uses the exact IDs. |
+| `deletions` | Conditional candidates after retention checks. |
+| `retained` | Each retained ID with a reason and, when available, the ID that explains it in `witness`. |
+| `physical_manifest` | Observed targets for the candidates. |
+| `conditional_reclaim_bytes`, `shared_retained_bytes` | Estimated candidate bytes and bytes in shared physical providers that must stay. |
+| `errors`, `closureCertified`, `executable` | Check errors before proceeding. A preview cannot certify closure or execute. |
+
+For example, selecting a provider while an unselected fork still needs it
+can place the provider in `retained` and leave `deletions` empty. Removing
+the filter that hid the fork does not change its physical dependency.
+
+### Bind an execution request
+
 Preview is read-only and non-executable. Apply observes fresh facts rather than
 executing a saved preview. Textual and MCP confirmation bind the home identity,
 exact qualified profile, operation UUID, cutoff, roots, selected IDs, physical
@@ -182,8 +147,8 @@ saved scope without repeating deletion.
 MCP `--read-only` exposes browsing, conditional preparation and saved status.
 Preparation allocates no cleanup UUID, declaration or receipt and returns
 `can_apply_via_mcp=false`. Apply and reconciliation are refused, including direct
-service calls; reconciliation can append receipt evidence. Default MCP mode keeps
-both tools available. This capability prevents application data and evidence
+service calls; reconciliation can append receipt evidence. Default MCP mode also exposes the Keep mutation tools.
+See [MCP access](mcp.md#choose-access) for the complete tool list. This capability prevents application data and evidence
 mutations; it does not exclude SQLite's read coordination through locks or
 sidecars.
 

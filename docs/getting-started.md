@@ -52,7 +52,7 @@ In JSON, an incomplete total has `stored_bytes: null` and a lower bound in
   home may have nothing to review.
 - **Unavailable or changing data**. Read the diagnostics, check access and
   retry after writes settle. A failed read cannot establish an empty catalogue.
-  [Inspect storage](index.md#inspect-disk-usage) to investigate missing files.
+  [Inspect storage](cleanup.md#inspect-disk-usage) to investigate missing files.
 
 ## Browse and select
 

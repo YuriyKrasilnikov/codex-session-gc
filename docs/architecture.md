@@ -1,8 +1,16 @@
 # Architecture and ownership
 
-The public adapters share a selection and execution pipeline rather than separate
-cleanup implementations. [The contract](contract.md) defines observable behavior;
-this page identifies the owners of that behavior in the source tree.
+A history can have stopped while another history still reads its data.
+For example, a fork may refer to an earlier physical rollout even after
+the source has reverted. A project filter can hide that fork. This is why
+a catalogue match starts a review and why preparation checks dependencies
+outside the visible rows.
+
+For a procedure, follow [selection and cleanup](cleanup.md). For exact
+effects, see [the contract](contract.md). If execution was interrupted,
+[recover the saved attempt](recovery.md).
+
+## Components and ownership
 
 | Boundary | Source owner | Result and lifetime |
 | --- | --- | --- |
@@ -46,6 +54,12 @@ history rows and retains expandable work context in Works mode. Neither adapter
 rebuilds global order from grouped pages. Contextual totals remain complete. Filters do not reread storage; an
 explicit catalogue refresh replaces their detached snapshot.
 
+Project summaries reduce the catalogue's matched histories by literal stored
+cwd, independently of contextual work groups. Their source and observed agent
+status totals retain incomplete measurements. MCP keeps one ranked reduction per
+catalogue generation and uses generation-bound project keys for exact drilldown;
+these keys do not authorize cleanup.
+
 ## Confirmation and execution
 
 Preparation is conditional. UI cancellation before dispatch joins its preview
@@ -78,7 +92,9 @@ Observation-only preparation uses the plain preview path without allocating an
 operation or creating receipt evidence; saved status remains readable.
 For imported support, startup also fixes the application directory and
 installation ID. `compatibility_status` accepts only the record and context
-digests within that scope; omitting both uses bundled support. Each call reads
+digests within that scope. Omitting both observes the configured selection
+by default. An explicit `source: "bundled"` compares bundled support without
+changing the saved selection. Each call reads
 the selected evidence afresh, so changing those digests does not require a
 server restart or create a latest-record pointer.
 
@@ -134,11 +150,5 @@ Replace a module through its typed inputs/results and observable invariants.
 A schema or helper change requires exact profile/effect and recovery validation;
 a catalogue-only change does not authorize a new deletion route. Keep native
 producer evidence attributed to its actual source/binary. Current module exports
-and CLI parser define available interfaces. Follow [the update procedure](compatibility.md)
+and CLI parser define available interfaces. Follow [the update procedure](maintaining-compatibility.md)
 for a Codex version change.
-
-Project summaries reduce the catalogue's matched histories by literal stored
-cwd, independently of contextual work groups. Their source and observed agent
-status totals retain incomplete measurements. MCP keeps one ranked reduction per
-catalogue generation and uses generation-bound project keys for exact drilldown;
-these keys do not authorize cleanup.

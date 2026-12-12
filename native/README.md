@@ -1,7 +1,7 @@
 # Native helper build
 
 [Installation boundary](#installation-boundary) · [Validate a helper](#validate-a-changed-native-helper) ·
-[Build a release](#build-a-matched-python-release) · [Compatibility maintenance](../docs/compatibility.md#maintaining-compatibility-after-a-codex-change)
+[Build a release](#build-a-matched-python-release) · [Compatibility maintenance](../docs/maintaining-compatibility.md)
 
 The helper links a patched Codex ThreadStore as a separate executable. It does
 not replace the running Codex executable or install a background service. Its
@@ -285,7 +285,7 @@ Use disposable homes only. Native Python test oracles require Python 3.14's
 standard `compression.zstd`. Set `GC_NATIVE_BINARY` and `GC_NATIVE_FIXTURE` to
 explicit matching artifacts when invoking `native/helper/tests/closed_work_batch.py`
 or `physical_rollouts.py`. Fixture-feature builds never enter a release.
-See [the compatibility procedure](../docs/compatibility.md) for deciding which
+See [the compatibility procedure](../docs/maintaining-compatibility.md) for deciding which
 checks and producer witnesses a Codex update actually changes.
 
 Native requests use JSON wire 7 and journal request payload version 1. The
@@ -333,7 +333,7 @@ refusals. They do not authorize or edit a new profile automatically. A changed
 storage contract requires corresponding observation/native-bound changes and
 artifact-bound qualification evidence before the Python resource is updated.
 For a new producer version, use the bounded source comparison, scoped assessment
-and witness procedure in [compatibility](../docs/compatibility.md#maintaining-compatibility-after-a-codex-change)
+and witness procedure in [compatibility](../docs/maintaining-compatibility.md)
 before deciding whether the existing execution identity can be reused. The
 witness API records the exact declared source and case identities; it does not
 authenticate the assessment or prove an installed producer's source.
@@ -434,7 +434,7 @@ On pushes and pull requests, acquisition checks the archive size and digest
 before transferring it to the separate read-only qualification job. Manual
 support runs on main check availability with a HEAD request. A checkout with
 no locator takes the staged source route described
-in [compatibility.md](../docs/compatibility.md#package-construction-and-ci-acceptance).
+in [the maintainer guide](../docs/maintaining-compatibility.md#package-construction-and-ci-acceptance).
 
 After the final release asset is public, verify its real acquisition and
 qualification in a pull request. The component can also be checked in a source
