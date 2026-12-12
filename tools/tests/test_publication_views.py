@@ -8,6 +8,7 @@ import hashlib
 import io
 import json
 import tarfile
+from argparse import Namespace
 from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -122,7 +123,7 @@ def test_released_exact_consumer_produces_one_paired_view(
     with assembly.lease:
         proof = prove_assembly(assembly)
         validate_consumer_assemblies(catalog, None, (proof,))
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog,
             {hashlib.sha256(raw).hexdigest(): raw},
             (proof,),
@@ -137,6 +138,9 @@ def test_released_exact_consumer_produces_one_paired_view(
     }
     assert b"refs/tags/rust-v0.177.1" in page
     assert b"Selected consumer." in page
+    assert b"Highest supported Codex 0.177.1" in home
+    assert f"/releases/tag/v{VERSION}".encode() in home
+    assert b"Selected consumer." not in home
 
 
 def test_same_version_without_matching_manifest_is_unassessed(
@@ -147,7 +151,7 @@ def test_same_version_without_matching_manifest_is_unassessed(
     document["consumers"][0]["version"] = VERSION
     catalog = parse_catalog(json.dumps(document).encode())
     with assembly.lease:
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog,
             {hashlib.sha256(raw).hexdigest(): raw},
             (prove_assembly(assembly),),
@@ -165,6 +169,8 @@ def test_same_version_without_matching_manifest_is_unassessed(
     assert b"Multiple builds share this version" in page
     assert document["consumers"][0]["manifest_sha256"].encode() not in page
     assert b"refs/tags/rust-v0.177.1" not in page
+    assert b"No supported stable Codex version" in home
+    assert b"0.177.1" not in home
 
 
 def test_generation_binds_exact_static_objects(
@@ -188,7 +194,25 @@ def test_generation_binds_exact_static_objects(
             assembly,
         )
     assert json.loads((site / "compatibility/current.json").read_bytes()) == locator
-    assert (site / "index.html").read_bytes() == (site / "compatibility/index.html").read_bytes()
+    home = (site / "index.html").read_text()
+    matrix = (site / "compatibility/index.html").read_text()
+    assert "<title>Review Codex session storage" in home
+    assert "<title>Codex compatibility" in matrix
+    assert 'href="/codex-session-gc/" aria-current="page"' in home
+    assert 'href="/codex-session-gc/compatibility/" aria-current="page"' in matrix
+    assert 'href="/codex-session-gc/"' in matrix
+    assert 'href="/codex-session-gc/compatibility/"' in home
+    assert 'href="/codex-session-gc/compatibility/#latest"' in home
+    assert 'id="latest"' in matrix
+    assert "<script" not in home
+    assert "Synthetic example" in home
+    assert "codex-session-gc storage --home /demo/codex" in home
+    assert "Logical 2,400,000 bytes" in home
+    assert "Ubuntu 26.04 LTS" in home
+    assert "#download-and-install" in home
+    assert "#inspect-disk-usage" in home
+    assert "/docs/recovery.md" in home
+    assert "/issues" in home
     assert (
         site / "compatibility/snapshots" / catalog.sha256 / "catalog.json"
     ).read_bytes() == catalog.raw
@@ -273,8 +297,6 @@ def test_new_consumer_requires_matching_live_assembly(
 def test_prepare_finalize_predeploy_rechecks_site(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from argparse import Namespace
-
     from tools.compatibility import publication
 
     runner = tmp_path / "runner"
@@ -398,14 +420,38 @@ def test_prepare_finalize_predeploy_rechecks_site(
     asyncio.run(publication._run(args("verify-stage")))
     asyncio.run(publication._run(args("finalize")))
     asyncio.run(publication._run(args("predeploy")))
+    _check_page_substitutions(args("predeploy"))
+
+
+def _check_page_substitutions(args: Namespace) -> None:
+    from tools.compatibility import publication
+
+    site, stage = args.site, args.stage
     root_page = site / "index.html"
-    root_page.write_bytes(b"changed root page")
-    with pytest.raises(publication.PublicationError):
-        asyncio.run(publication._run(args("predeploy")))
-    root_page.write_bytes((site / "compatibility/index.html").read_bytes())
+    matrix_page = site / "compatibility/index.html"
+    home = (stage / "home.html").read_bytes()
+    matrix = (stage / "index.html").read_bytes()
+    assert root_page.read_bytes() == home
+    assert matrix_page.read_bytes() == matrix
+    stale = home.replace(b"b" * 40, b"a" * 40)
+    wrong_base = home.replace(b"/codex-session-gc/compatibility/", b"/compatibility/")
+    for replacement in (matrix, stale, wrong_base):
+        assert replacement != home
+        root_page.write_bytes(replacement)
+        with pytest.raises(publication.PublicationError, match="differs from the prepared stage"):
+            asyncio.run(publication._run(args))
+    root_page.unlink()
+    with pytest.raises(publication.PublicationError, match="missing or unexpected"):
+        asyncio.run(publication._run(args))
+    root_page.write_bytes(home)
+    matrix_page.write_bytes(home)
+    with pytest.raises(publication.PublicationError, match="differs from the prepared stage"):
+        asyncio.run(publication._run(args))
+    matrix_page.write_bytes(matrix)
+    asyncio.run(publication._run(args))
     (site / "compatibility" / "unexpected.txt").write_text("not reviewed")
-    with pytest.raises(publication.PublicationError):
-        asyncio.run(publication._run(args("predeploy")))
+    with pytest.raises(publication.PublicationError, match="missing or unexpected"):
+        asyncio.run(publication._run(args))
 
 
 def test_only_latest_manifest_can_supply_badge(
@@ -418,7 +464,7 @@ def test_only_latest_manifest_can_supply_badge(
     document, raw = _catalog_fixture(previous, execution)
     catalog = parse_catalog(json.dumps(document).encode())
     with old.lease, latest.lease:
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog,
             {hashlib.sha256(raw).hexdigest(): raw},
             (prove_assembly(old), prove_assembly(latest)),
@@ -432,6 +478,10 @@ def test_only_latest_manifest_can_supply_badge(
     assert second.index(previous) < second.index("Codex 0.177.1")
     assert "Supported within scope" in second
     assert "support check" not in second
+    assert b"No supported stable Codex version" in home
+    assert b"0.177.1" not in home
+    assert current.encode() in home
+    assert previous.encode() not in home
 
 
 def _add_target(
@@ -476,10 +526,12 @@ def test_exact_targets_and_escaped_evidence(
     catalog = parse_catalog(json.dumps(document).encode())
     publisher = "b" * 40
     with assembly.lease:
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog, records, (prove_assembly(assembly),), assembly, publisher
         )
     assert json.loads(badge)["message"] == "0.177.10"
+    assert b"Highest supported Codex 0.177.10" in home
+    assert b"0.177.11" not in home
     view = page.decode()
     assert view.index("Codex 0.177.10") < view.index("Codex 0.177.9") < view.index("Codex 0.177.11")
     assert "support check --codex-version 0.177.10" in view
@@ -507,10 +559,11 @@ def test_same_ref_distinguishes_source_before_decision(
     _add_target(document, raw, records, "0.177.1", reason="Other build")
     catalog = parse_catalog(json.dumps(document).encode())
     with assembly.lease:
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog, records, (prove_assembly(assembly),), assembly, "b" * 40
         )
     assert json.loads(badge)["message"] == ("—" if withdrawn else "0.177.1")
+    assert (b"Highest supported Codex 0.177.1" in home) is not withdrawn
     _, first, second = page.decode().split('<section class="decision">')
     assert first.index("a" * 40) < first.index(
         "Withdrawn" if withdrawn else "Supported within scope"
@@ -528,9 +581,12 @@ def test_matching_build_without_decisions_has_no_recommendation(
     document["records"] = []
     catalog = parse_catalog(json.dumps(document).encode())
     with assembly.lease:
-        badge, page = render_views(catalog, {}, (prove_assembly(assembly),), assembly, "b" * 40)
+        badge, page, home = render_views(
+            catalog, {}, (prove_assembly(assembly),), assembly, "b" * 40
+        )
     assert json.loads(badge)["message"] == "—"
     assert b"Unassessed build" in page
+    assert b"No supported stable Codex version" in home
     assert b"support check" not in page
     assert b"Supported within scope" not in page
 
@@ -546,7 +602,7 @@ def test_catalog_only_sibling_requires_visible_manifest_before_support(
     document["consumers"].append(sibling)
     catalog = parse_catalog(json.dumps(document).encode())
     with assembly.lease:
-        badge, page = render_views(
+        badge, page, home = render_views(
             catalog,
             {hashlib.sha256(raw).hexdigest(): raw},
             (prove_assembly(assembly),),
@@ -558,3 +614,4 @@ def test_catalog_only_sibling_requires_visible_manifest_before_support(
     assert view.index("Multiple builds share") < view.index(f"<code>{manifest}</code>")
     assert view.index(f"<code>{manifest}</code>") < view.index("Supported within scope")
     assert "Superseded build" not in view
+    assert home.index(manifest.encode()) < home.index(b"Highest supported Codex 0.177.1")

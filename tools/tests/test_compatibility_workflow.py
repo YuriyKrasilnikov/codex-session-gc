@@ -31,8 +31,17 @@ def test_publication_workflow_binds_stage_before_signing_and_deploying() -> None
         pytest.fail("Preparation must not have attestation permissions")
     _before(attest, "publication verify-stage", "uses: actions/attest@")
     _require(attest, ("subject-path: ${{ runner.temp }}/compat-stage/catalog.json",))
-    _before(attest, "publication finalize", "uses: actions/upload-pages-artifact@")
-    _before(publish, "publication predeploy", "uses: actions/deploy-pages@")
+    _before(attest, "publication finalize", "name: compatibility-site")
+    _before(publish, "name: compatibility-site", "publication predeploy")
+    upload = "uses: actions/upload-pages-artifact@"
+    if text.count(upload) != 1:
+        pytest.fail("Only the checked directory may populate the Pages artifact")
+    _before(publish, "publication predeploy", upload)
+    _before(publish, upload, "uses: actions/deploy-pages@")
+    _require(
+        publish.split(upload)[1].split("      - id: deploy")[0],
+        ("path: ${{ runner.temp }}/compat-site",),
+    )
     _before(publish, "uses: actions/deploy-pages@", "publication readback")
     for job in (attest, publish):
         _require(

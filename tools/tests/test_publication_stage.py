@@ -18,7 +18,7 @@ def _require(condition: object, message: str) -> None:
 
 
 def _stage() -> StageFiles:
-    return StageFiles(b"catalog", b"badge", b"index", b"observations")
+    return StageFiles(b"catalog", b"badge", b"index", b"home", b"observations")
 
 
 def test_roundtrip_has_deterministic_identity_and_exact_files(tmp_path: Path) -> None:
@@ -29,14 +29,16 @@ def test_roundtrip_has_deterministic_identity_and_exact_files(tmp_path: Path) ->
     _require(write_stage(second, _stage()) == digest, "Stage digest changed with its path")
     _require(
         {path.name for path in first.iterdir()}
-        == {"catalog.json", "badge.json", "index.html", "observations.json"},
+        == {"catalog.json", "badge.json", "index.html", "home.html", "observations.json"},
         "Stage contains an unexpected file",
     )
     with pytest.raises(StageError):
         write_stage(first, _stage())
 
 
-@pytest.mark.parametrize("name", ["catalog.json", "badge.json", "index.html", "observations.json"])
+@pytest.mark.parametrize(
+    "name", ["catalog.json", "badge.json", "index.html", "home.html", "observations.json"]
+)
 def test_changed_member_never_matches(name: str, tmp_path: Path) -> None:
     """Changing any bound member invalidates the stage."""
     path = tmp_path / "stage"
@@ -77,7 +79,7 @@ def test_refuse_invalid_digest_path_and_stage_bytes(tmp_path: Path) -> None:
     with pytest.raises(StageError):
         read_stage(Path("relative"), digest)
     with pytest.raises(StageError):
-        write_stage(tmp_path / "empty", StageFiles(b"", b"b", b"c", b"d"))
+        write_stage(tmp_path / "empty", StageFiles(b"", b"b", b"c", b"d", b"e"))
     _require(not (tmp_path / "empty").exists(), "Invalid input created a stage")
 
 

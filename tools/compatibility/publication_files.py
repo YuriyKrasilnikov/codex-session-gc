@@ -35,9 +35,9 @@ def write_generation(  # noqa: PLR0913, PLR0917
     if parsed != catalog:
         msg = "Catalog object differs from its exact source bytes."
         raise ValueError(msg)
-    badge, page = render_views(parsed, records, assemblies, latest, publisher_source)
+    badge, page, home = render_views(parsed, records, assemblies, latest, publisher_source)
     return write_prepared_generation(
-        destination, parsed.raw, badge, page, bundle, run_id, run_attempt
+        destination, parsed.raw, badge, page, home, bundle, run_id, run_attempt
     )
 
 
@@ -46,6 +46,7 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
     catalog_raw: bytes,
     badge: bytes,
     page: bytes,
+    home: bytes,
     bundle: bytes,
     run_id: int,
     run_attempt: int,
@@ -85,7 +86,7 @@ def write_prepared_generation(  # noqa: PLR0913, PLR0917
     (publication / "catalog.sigstore.json").write_bytes(bundle)
     (compatibility / "badge.json").write_bytes(badge)
     (compatibility / "index.html").write_bytes(page)
-    (destination / "index.html").write_bytes(page)
+    (destination / "index.html").write_bytes(home)
     (compatibility / "current.json").write_text(
         json.dumps(locator, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8"
     )
