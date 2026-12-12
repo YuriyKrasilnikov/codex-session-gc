@@ -7,12 +7,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
+from codex_session_gc import guidance
+from tools.build_release import DOCUMENTS
 from tools.compatibility.publication_documents import guide_paths, pack_guides, unpack_guides
 from tools.compatibility.publication_guides import render_guides
 from tools.compatibility.publication_page import REPO, ROOT
+from tools.compatibility.publication_readback import BASE
 
 _REVISION = "b" * 40
 
@@ -145,8 +149,10 @@ def test_distribution_guides_resolve() -> None:
     pages = unpack_guides(root, raw)
     index = pages["guides/index.html"].decode()
     for slug in (
+        "getting-started/#browse-and-select",
         "cleanup/#protect-a-history-with-keep",
         "cleanup/#read-a-project-ranking",
+        "mcp/#explain-a-code",
         "mcp/#recover-a-lost-response",
         "recovery/#cleanup",
     ):
@@ -166,3 +172,22 @@ def test_distribution_guides_resolve() -> None:
     assert {"SUPPORT.md", "CONTRIBUTING.md", "SECURITY.md"}.isdisjoint(guide_paths(root))
     assert b"<table>" in pages["guides/architecture/index.html"]
     assert b'id="replace-an-existing-050-installation"' in pages["guides/recovery/index.html"]
+
+
+def test_guidance_references_resolve_in_release_and_published_guides() -> None:
+    """Each shipped topic must point to the same distributed and rendered section."""
+    root = Path(__file__).resolve().parents[2]
+    paths = guide_paths(root)
+    pages = unpack_guides(root, render_guides(root, _REVISION))
+    site = urlsplit(BASE)
+    assert guidance.all_topics()
+    for topic in guidance.all_topics():
+        source, _, section = topic.reference.partition("#")
+        assert source in DOCUMENTS, topic.key
+        target = paths[source]
+        assert section, topic.reference
+        assert any(
+            f'<h{level} id="{section}">'.encode() in pages[target] for level in range(1, 7)
+        ), topic.reference
+        path = ROOT + target.removesuffix("index.html")
+        assert topic.as_dict()["guide"] == f"{site.scheme}://{site.hostname}{path}#{section}"

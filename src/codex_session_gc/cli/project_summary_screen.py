@@ -13,6 +13,7 @@ from textual.binding import Binding
 from textual.screen import Screen
 from textual.widgets import DataTable, Select, Static
 
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen, help_hint
 from codex_session_gc.cli.summary_display import cwd_label, totals_label
 from codex_session_gc.inventory.catalogue import SessionEntry
 from codex_session_gc.inventory.query import Breakdown, Summary, summarize_catalogue
@@ -38,7 +39,7 @@ class ProjectSummaryScreen(Screen[str | None]):
     """Inspect and drill down into an exact stored cwd without changing selection."""
 
     CSS = "ProjectSummaryScreen { overflow-y: auto; }"
-    BINDINGS: ClassVar = [Binding("escape", "back", "Back", priority=True)]
+    BINDINGS: ClassVar = [HELP_BINDING, Binding("escape", "back", "Back", priority=True)]
 
     def __init__(self, histories: tuple[SessionEntry, ...]) -> None:
         super().__init__()
@@ -59,6 +60,7 @@ class ProjectSummaryScreen(Screen[str | None]):
         yield Static("", id="project-overall", markup=False)
         yield DataTable(id="project-table", cursor_type="row")
         yield Static("", id="project-detail", markup=False)
+        yield help_hint()
 
     def on_mount(self) -> None:
         table = self.query_one(DataTable)
@@ -133,6 +135,17 @@ class ProjectSummaryScreen(Screen[str | None]):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         if self._event_is_current(event) and 0 <= event.cursor_row < len(self.paths):
             self.dismiss(self.paths[event.cursor_row])
+
+    def action_context_help(self) -> None:
+        row = self.query_one(DataTable).cursor_row
+        context = "Project summary"
+        topics = ["project_summary"]
+        if self.summary and 0 <= row < len(self.summary.projects):
+            project = self.summary.projects[row]
+            context += f" · {cwd_label(project.cwd, 120)[0]}"
+            if project.breakdown.total.stored_bytes is None:
+                topics.append("incomplete_size")
+        self.app.push_screen(HelpScreen(context, *topics))
 
     def action_back(self) -> None:
         self.dismiss(None)

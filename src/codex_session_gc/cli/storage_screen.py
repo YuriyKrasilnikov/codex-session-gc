@@ -15,6 +15,7 @@ from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Select, Static
 
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen, help_hint
 from codex_session_gc.cli.storage_diagnostic_screen import StorageDiagnosticScreen
 from codex_session_gc.cli.storage_service import StorageService
 
@@ -23,6 +24,7 @@ class StorageScreen(Screen[None]):
     """Present one cached snapshot without affecting catalogue selection."""
 
     BINDINGS: ClassVar = [
+        HELP_BINDING,
         Binding("space", "ignore_space", show=False, priority=True),
         Binding("escape", "back", "Back", priority=True),
         Binding("q", "back", "Back", priority=True),
@@ -65,6 +67,7 @@ class StorageScreen(Screen[None]):
             yield Button("Refresh", id="storage-refresh")
             yield Button("Problems", id="storage-problems")
             yield Button("Back", id="storage-back")
+        yield help_hint()
 
     def on_mount(self) -> None:
         table = self.query_one("#storage-objects", DataTable)
@@ -172,6 +175,17 @@ class StorageScreen(Screen[None]):
         elif action == "storage-next" and self.next_offset is not None:
             self._page_offset = self.next_offset
             self._render_snapshot()
+
+    def action_context_help(self) -> None:
+        table = self.query_one(DataTable)
+        context = "Storage"
+        topics = ["storage", "storage_diagnostics"]
+        if self.focused is self.query_one("#storage-problems"):
+            topics.reverse()
+        elif table.row_count:
+            path, association, *_ = table.get_row_at(table.cursor_row)
+            context += f" · {str(path)[:160]} · {association}"
+        self.app.push_screen(HelpScreen(context, *topics))
 
     def action_ignore_space(self) -> None:
         """Keep catalogue selection inaccessible on this screen."""

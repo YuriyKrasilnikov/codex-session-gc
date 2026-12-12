@@ -1,7 +1,8 @@
 # Connect an MCP client
 
 [Register](#register-the-installed-server) · [Verify](#verify-the-actual-connection) ·
-[Inspect](#inspect-a-project) · [Review](#review-an-operation) · [Recover](#recover-a-lost-response)
+[Inspect](#inspect-a-project) · [Explain](#explain-a-code) ·
+[Review](#review-an-operation) · [Recover](#recover-a-lost-response)
 
 ## Choose access
 
@@ -11,6 +12,7 @@ after connecting.
 
 | Available in both modes | Tools |
 | --- | --- |
+| Offline help | `explain` |
 | Installation and marks | `compatibility_status`, `keep_status` |
 | Projects and histories | `catalogue_summary`, `query_catalogue`, `session_details` |
 | Storage | `storage_overview`, `storage_objects`, `storage_diagnostics`, `storage_diagnostic_subjects`, `storage_explain` |
@@ -97,6 +99,28 @@ For an individual explanation, call `storage_explain` with that diagnostic
 ID and the `subject_id` you want to inspect. Check the reported coverage
 before concluding that no dependency exists.
 
+## Explain a code
+
+If `prepare_cleanup` retains a history, pass its `report.retained[].reason`
+to `explain`. For `preview_policy`, use `retained[].reason` directly.
+For example, if the reason is `retained_descendant`, call `explain` with
+
+```json
+{"topic":"retained_descendant"}
+```
+
+The tool description lists the exact topic keys. For a saved attempt,
+use the `recommended_action` from `cleanup_status`, even when the outcome
+is `unknown`. Use `lost_response` if a cleanup reply went missing or
+`mcp_connection` for instructions on verifying the server.
+
+Send only the topic key. The reply gives the same explanation and next
+steps as the CLI, a section in the release archive (`reference`) and a
+live guide link (`guide`). Looking up a topic opens neither reference,
+reads no session or receipt and grants no permission. Use
+[`storage_explain`](#investigate-missing-storage) for evidence about a
+specific storage object.
+
 ## Review an operation
 
 Call `prepare_cleanup` with values from the catalogue. For a dated subset,
@@ -125,7 +149,10 @@ selection. It cannot establish consent. Check each unit in the returned result.
 ## Recover a lost response
 
 Pass the original `operation_id` to `cleanup_status` with the original receipt
-directory. If further observation is needed, a cleanup-enabled connection can
-call `reconcile_cleanup` with that ID. **Never repeat deletion to test the
-result.** If the server is gone, keep the receipt and use the
+directory. Check `recommended_action` before considering reconciliation.
+Only if it is `reconcile` and you have permission to append evidence,
+call `reconcile_cleanup` with that ID on a cleanup-enabled connection.
+Looking up `reconcile` with `explain` never performs that step.
+**Never repeat deletion to test the result.** If the server is gone,
+keep the receipt and use the
 [original consumer](recovery.md#cleanup).

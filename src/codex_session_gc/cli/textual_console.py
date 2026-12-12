@@ -37,6 +37,7 @@ from codex_session_gc.cli.console_tasks import (
     confirmed_intent,
     parse_cutoff,
 )
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen
 from codex_session_gc.cli.helper_discovery import HelperDiscovery, discover_helper
 from codex_session_gc.cli.policy_preview import RuleObservation, observe_policy
 from codex_session_gc.cli.selection_screen import SelectionScreen
@@ -49,6 +50,7 @@ from codex_session_gc.execution.keep_command import KeepAction, change_keep
 from codex_session_gc.execution.keep_store import read_kept_threads
 from codex_session_gc.execution.progress import ProgressChannel, ProgressEvent, ProgressKind
 from codex_session_gc.execution.timing import TimingObserver, measured_to_thread, observe
+from codex_session_gc.guidance.recovery import result_key
 from codex_session_gc.installation.activation import resolve_support_context
 from codex_session_gc.installation.model import InstallLayout
 from codex_session_gc.installation.read_budget import ReadBudget
@@ -61,11 +63,18 @@ from codex_session_gc.inventory.query import (
 )
 from codex_session_gc.inventory.selection import SelectionProjection, project_selection
 from codex_session_gc.inventory.selection_rule import SelectionRule, parse_rule_json
+from codex_session_gc.planning.closed_work import ClosedWorkReason
 
 if TYPE_CHECKING:
     import argparse
 
     from codex_session_gc.inventory.catalogue import SessionEntry
+
+
+_LOST_REPLY = (
+    "UNKNOWN after confirmation. Keep the original receipt and do not retry. "
+    "See codex-session-gc explain lost_response."
+)
 
 
 def _size(value: int, unknown: int = 0) -> str:
@@ -125,8 +134,11 @@ class SessionApp(App[tuple[str, int]]):
     """Keep catalogue context separate from exact selected history identifiers."""
 
     status_request: diagnostics.StatusRequest | None = None
+    _retained_topics: tuple[str, ...] = ()
+    _child_result_topic: str | None = None
     TITLE = "Codex session storage"
     BINDINGS: ClassVar = [
+        HELP_BINDING,
         ("q", "quit", "Quit"),
         ("space", "select_matches", "Select matches"),
         ("r", "reevaluate_rule", "Run rule again"),
@@ -355,9 +367,92 @@ class SessionApp(App[tuple[str, int]]):
     async def _check_interrupt(self) -> None:
         if self.interrupt_requested and not self.dispatching:
             self.interrupt_requested = False
+            if isinstance(self.screen, HelpScreen):
+                self.screen.dismiss()
             if isinstance(self.screen, StorageScreen):
                 await self.screen.action_back()
             await self.action_quit()
+
+    def action_context_help(self) -> None:
+        """Explain only observed state, leaving work and confirmation untouched."""
+        focus = self.focused.id if self.focused else None
+        if self.dispatching:
+            context = "Execution in progress. Wait for the original result and receipt."
+            topics = ["cleanup_result"]
+        elif self._child_result_topic and (
+            focus == "root-results" or self.query_one("#source-preview").display
+        ):
+            context = "Child cleanup result"
+            topics = [self._child_result_topic, "cleanup_result"]
+        elif self.review_open:
+            context, topics = self._review_help(focus)
+        else:
+            context, topics = self._catalogue_help(focus)
+        if self.helper is None:
+            topics.append("helper_unavailable")
+        self.push_screen(HelpScreen(context, *topics))
+
+    def _review_help(self, focus: str | None) -> tuple[str, list[str]]:
+        topics = []
+        if focus in {"confirm", "execute"}:
+            topics.append("confirmation")
+        if focus in {"child-ids", "choose-children"}:
+            topics.append(ClosedWorkReason.ATTACHED_THREAD.value)
+        topics.extend(self._retained_topics)
+        topics.extend(("preview", "storage_size"))
+        if self.rule_path:
+            topics.append("rules")
+        if self.reviewed is not None:
+            topics.append("confirmation")
+        return "Conditional preview", topics
+
+    def _catalogue_help(self, focus: str | None) -> tuple[str, list[str]]:
+        context = "Catalogue"
+        topics = []
+        destinations = {
+            "project-summary": "project_summary",
+            "storage": "storage",
+            "compatibility": "compatibility",
+            "work": "work_groups",
+            "order-target": "work_groups",
+        }
+        if focus and focus in destinations:
+            topics.append(destinations[focus])
+        if focus == "sessions":
+            context, topics = self._row_help()
+        elif focus in {"minimum", "maximum", "sort"}:
+            topics.extend(("selection", "incomplete_size"))
+        elif isinstance(self.focused, (Select, Input)):
+            topics.append("selection")
+        if self.rule_path:
+            topics.append("rules")
+        if not self.selected:
+            topics.append("empty_selection")
+        elif self.index and self.valid_filters:
+            selection = self._selection_projection()
+            if selection.hidden or selection.missing:
+                topics.append("hidden_selection")
+        if focus == "preview":
+            topics.append("preview")
+        topics.append("selection")
+        return context, topics
+
+    def _row_help(self) -> tuple[str, list[str]]:
+        current = self._current()
+        if current is None:
+            return "No matching rows", ["selection"]
+        group, identifier = current
+        if identifier is None:
+            topics = ["work_groups"]
+            if group.incomplete_history_count:
+                topics.append("incomplete_size")
+            return f"Work group {group.root.id.value}", topics
+        topics = []
+        if self.kept and identifier in self.kept:
+            topics.append(ClosedWorkReason.KEEP.value)
+        if self.index and self.index.entries[identifier].stored_bytes is None:
+            topics.append("incomplete_size")
+        return f"History {identifier.value}", topics
 
     def _heading_text(self, catalogue_status: str) -> str:
         helper_status = (
@@ -1052,6 +1147,7 @@ class SessionApp(App[tuple[str, int]]):
 
     def _review_mode(self, *, enabled: bool) -> None:
         self.review_open = enabled
+        self._retained_topics = ()
         self.set_class(enabled, "reviewing")
         self.query_one("#review").display = enabled
         self.query_one("#review-timing", Static).update("")
@@ -1258,7 +1354,7 @@ class SessionApp(App[tuple[str, int]]):
             assert self.timing is not None  # noqa: S101
             with observe(self.timing):
                 report = await async_preview(intent, mode=PreviewMode.CONFIRM)
-            labels = (
+            report["labels"] = (
                 {
                     str(entry.id.value): clean(f"{entry.title[:300]} | {entry.cwd[:300]}")
                     for entry in self.catalogue.entries
@@ -1266,8 +1362,14 @@ class SessionApp(App[tuple[str, int]]):
                 if self.catalogue
                 else {}
             )
-            report["labels"] = labels
             lines = preview_lines(report)
+            self._retained_topics = tuple(
+                dict.fromkeys(
+                    reason
+                    for item in report["retained"]
+                    if isinstance(reason := item["reason"], str) and reason in ClosedWorkReason
+                )
+            )
             if self.rule_path is not None:
                 lines.insert(0, self.rule_observation)
             guidance = report.get("attachment_cleanup")
@@ -1416,6 +1518,9 @@ class SessionApp(App[tuple[str, int]]):
             self.timing.finish()
             result = result_text(report)
             if self.guided_first and self._matching_child_result(intent, report, status):
+                self._child_result_topic = result_key(
+                    report.get("recommended_action"), report.get("outcome")
+                )
                 self.first_result = f"{result}\nReceipt: {self.receipt}"
                 self.guided_first = False
                 self.guided_ready = True
@@ -1436,11 +1541,7 @@ class SessionApp(App[tuple[str, int]]):
         except Exception as error:  # noqa: BLE001
             if self.timing is not None:
                 self.timing.finish(interrupted=True)
-            message = (
-                f"UNKNOWN after confirmation: {error}. Keep receipt and reconcile; do not retry."
-                if self.receipt
-                else str(error)
-            )
+            message = f"{_LOST_REPLY} {error}" if self.receipt else str(error)
             self.completed_result = (
                 (self.first_result + "\n" if self.first_result else "") + message,
                 4 if self.receipt else 2,
@@ -1550,16 +1651,14 @@ def run(arguments: argparse.Namespace) -> int:  # noqa: C901
             result
             or app.completed_result
             or (
-                ("UNKNOWN after confirmation; keep receipt and reconcile, do not retry.", 4)
+                (_LOST_REPLY, 4)
                 if app.receipt is not None
                 else ("Console closed before dispatch.", 0)
             )
         )
     except Exception as error:  # noqa: BLE001
         message, status = (
-            (f"UNKNOWN: {error}; keep receipt, reconcile, do not retry.", 4)
-            if app.receipt
-            else (f"Console error: {error}", 2)
+            (f"{_LOST_REPLY} {error}", 4) if app.receipt else (f"Console error: {error}", 2)
         )
     finally:
         for number, handler in previous.items():
@@ -1568,7 +1667,7 @@ def run(arguments: argparse.Namespace) -> int:  # noqa: C901
     if app.receipt is not None:
         sys.stdout.write(
             f"Receipt: {clean(str(app.receipt))}\n"
-            "Keep it for reconcile; never retry UNKNOWN blindly.\n"
+            "Keep the original receipt. Do not retry an uncertain cleanup.\n"
         )
     if app.completed_result is not None and app.timing is not None and app.timing.scope == "apply":
         sys.stdout.write(timing_terminal(app.timing.snapshot()) + "\n")

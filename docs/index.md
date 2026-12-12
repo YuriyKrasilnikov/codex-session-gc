@@ -7,6 +7,17 @@
 [Inspect the saved attempt](recovery.md#cleanup) or
 [recover an MCP response](mcp.md#recover-a-lost-response) before making any new request.
 
+## Get help in the application
+
+Press **F1** while [browsing histories](getting-started.md#browse-and-select)
+or [ask an MCP client to explain a code](mcp.md#explain-a-code).
+
+Run `codex-session-gc explain` to list offline topics. Use the exact topic name,
+for example `codex-session-gc explain lost_response` for a missing cleanup reply.
+This command explains the next steps without checking or changing the attempt.
+Each answer points to a section in the matching release archive and to the live
+guide, which may describe a newer version.
+
 ## Check support for a Codex version
 
 - [Check published support](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
