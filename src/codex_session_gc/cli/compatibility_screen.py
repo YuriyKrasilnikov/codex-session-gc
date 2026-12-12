@@ -21,10 +21,12 @@ from textual.widgets import Button, Input, Select, Static
 from codex_session_gc import diagnostics
 from codex_session_gc import sqlite_engine as sqlite3
 from codex_session_gc._version import __version__
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen, help_hint
 from codex_session_gc.compatibility import discovery, intake, store
 from codex_session_gc.compatibility.catalog import LookupState
 from codex_session_gc.compatibility.installed_record import read_installed_support_resources
 from codex_session_gc.compatibility.observation import BundledSupport, ImportedSupport
+from codex_session_gc.guidance.compatibility import doctor_topics, support_topic
 from codex_session_gc.installation import download
 from codex_session_gc.installation.__main__ import InstallerError, _tool
 from codex_session_gc.installation.activation import ActivationError
@@ -75,7 +77,7 @@ _STATUS_ERRORS = (
 class CompatibilityScreen(Screen[str | None]):
     """Present local status and explicitly requested support operations."""
 
-    BINDINGS: ClassVar = [Binding("escape", "back", "Back", priority=True)]
+    BINDINGS: ClassVar = [HELP_BINDING, Binding("escape", "back", "Back", priority=True)]
     CSS = """
     CompatibilityScreen { layout: vertical; }
     #compatibility-body { height: 1fr; }
@@ -107,6 +109,8 @@ class CompatibilityScreen(Screen[str | None]):
         self.mutating = False
         self.checking = False
         self.terminal_result: str | None = None
+        self._report: diagnostics.DoctorReport | None = None
+        self._support_help: str | None = None
 
     def compose(self) -> ComposeResult:
         """Compose the status and explicit action controls."""
@@ -129,6 +133,7 @@ class CompatibilityScreen(Screen[str | None]):
             yield Button("View bundled once", id="support-bundled")
             yield Button("Use bundled by default", id="support-reset")
             yield Button("Back", id="compatibility-back")
+        yield help_hint()
 
     def on_mount(self) -> None:
         """Start the first local observation."""
@@ -158,16 +163,19 @@ class CompatibilityScreen(Screen[str | None]):
                 request, diagnostics.RuntimeContext("textual"), lambda: self.stopping
             )
             if not await self._home_is_current():
+                self._report = None
                 self.query_one("#compatibility-report", Static).update(
                     "Home identity changed; reopen the application."
                 )
                 return
             if not self.stopping and generation == self.generation:
                 self.query_one("#compatibility-report", Static).update(diagnostics.terminal(report))
+                self._report = report
         except asyncio.CancelledError:
             raise
         except _STATUS_ERRORS as error:
             if not self.stopping and generation == self.generation:
+                self._report = None
                 self.query_one("#compatibility-report", Static).update(
                     f"Compatibility observation unavailable: {error}"
                 )
@@ -213,6 +221,7 @@ class CompatibilityScreen(Screen[str | None]):
         try:
             context = self.request.support_context
             if context is None:
+                self._support_help = "installation"
                 self.query_one("#support-details", Static).update(
                     "A resolved managed installation is required for catalog checks."
                 )
@@ -240,6 +249,7 @@ class CompatibilityScreen(Screen[str | None]):
             if generation != self.generation or not await self._home_is_current():
                 return
             self.catalog_check = result
+            self._support_help = support_topic(result.outcome)
             self.token = result.selection.token if origin.get("kind") != "unavailable" else None
             self.current_origin = origin
             self.checked_target = target
@@ -270,12 +280,14 @@ class CompatibilityScreen(Screen[str | None]):
             raise
         except discovery.PublicationUnavailableError as error:
             if not self.stopping and generation == self.generation:
+                self._support_help = "channel_unavailable"
                 self.query_one("#support-details", Static).update(
                     f"Catalog {error.reason}: {error}"
                 )
                 await self._observe(generation)
         except _STATUS_ERRORS as error:
             if not self.stopping and generation == self.generation:
+                self._support_help = "support_unavailable"
                 self.query_one("#support-details", Static).update(
                     f"Catalog check unavailable: {error}"
                 )
@@ -419,6 +431,7 @@ class CompatibilityScreen(Screen[str | None]):
                 helper=self.request.helper,
             )
             self.terminal_result = f"Support selection: {outcome}."
+            self._support_help = support_topic(outcome)
             self.query_one("#support-details", Static).update(self.terminal_result)
             self.view_bundled = False
             await self._observe(self.generation)
@@ -429,10 +442,12 @@ class CompatibilityScreen(Screen[str | None]):
                 self.terminal_result = "Support update canceled before selection was saved."
             raise
         except (store.SupportConflictError, InstallationBusyError) as error:
+            self._support_help = "support_unknown"
             self.terminal_result = f"Support update conflict: {error}"
             self.query_one("#support-details", Static).update(self.terminal_result)
             await self._refresh_after_error()
         except _STATUS_ERRORS as error:
+            self._support_help = "support_unavailable"
             self.query_one("#support-details", Static).update(
                 f"Support update unavailable: {error}"
             )
@@ -466,6 +481,7 @@ class CompatibilityScreen(Screen[str | None]):
                 return
             save_started = True
             result = await self._reset_selection(context, selection.token)
+            self._support_help = support_topic(result)
             self.terminal_result = f"Bundled default: {result}."
             self.query_one("#support-details", Static).update(self.terminal_result)
             self.view_bundled = False
@@ -475,10 +491,12 @@ class CompatibilityScreen(Screen[str | None]):
                 await self._joined(store.read_selection, context)
             raise
         except (store.SupportConflictError, InstallationBusyError) as error:
+            self._support_help = "support_unknown"
             self.query_one("#support-details", Static).update(f"Reset conflict: {error}")
             if not self.stopping:
                 await self._observe(self.generation)
         except _STATUS_ERRORS as error:
+            self._support_help = "support_unavailable"
             self.query_one("#support-details", Static).update(f"Reset unavailable: {error}")
             if not self.stopping:
                 await self._observe(self.generation)
@@ -514,6 +532,24 @@ class CompatibilityScreen(Screen[str | None]):
             with suppress(asyncio.CancelledError):
                 await self._status_task
             self._status_task = None
+
+    def action_context_help(self) -> None:
+        """Explain existing support observations without starting a check."""
+        topics = [self._support_help] if self._support_help else []
+        if self._report is not None:
+            topics.extend(doctor_topics(self._report))
+        if self.focused and self.focused.id in {
+            "support-target",
+            "support-gh",
+            "support-check",
+            "support-candidate",
+            "support-review",
+            "support-review-back",
+            "support-use",
+            "support-reset",
+        }:
+            topics.append("support_status")
+        self.app.push_screen(HelpScreen("Compatibility", *topics, "compatibility"))
 
     async def action_back(self) -> None:
         """Cancel and join owned work before returning."""
@@ -560,6 +596,7 @@ class CompatibilityScreen(Screen[str | None]):
             self._status_task = asyncio.create_task(self._update())
 
     def _invalidate_candidate(self) -> None:
+        self._support_help = None
         self.candidates = ()
         self.chosen = None
         self.token = None

@@ -52,6 +52,14 @@ named by that profile. Add `--json` for structured observations. The schema
 comparator is shared with cleanup preparation and reconciliation; the catalogue's
 weaker advisory column/foreign-key check remains distinct.
 
+Without `--json`, doctor suggests next steps. Follow the printed
+`codex-session-gc explain` command for offline details. This reads the packaged
+explanation without repeating the checks. For `helper_unavailable`, verify
+the installed profile, absolute helper path and access. For `helper_mismatch`,
+use the matching verified bundle. For `doctor_mismatch`, check the home and
+schema qualifications before cleanup. A catalog refresh cannot fix local
+storage or replace an executable.
+
 The `coverage` report identifies the `inspected_root` and reports
 `producer_root_observation` as `not_observed`: doctor does not discover the
 producer's effective root. Its `observations` describe the known path
@@ -114,11 +122,27 @@ for both check and update.
 
 | Observation | What to do |
 | --- | --- |
-| Supported within scope | Match the stated conditions to your producer, storage and helper. Check local diagnostics before review. |
-| Unassessed | No exact positive decision was established. Check both versions and avoid extrapolating from adjacent releases. |
-| Withdrawn | Read the reason and stop relying on the prior assessment. |
-| Superseded | Review the replacement and its conditions before selecting it. |
-| Failed check or unknown | Check installation identity, verifier and connectivity. Saved information cannot establish freshness. |
+| `supported` | Match the stated conditions to your producer, storage and helper. Check local diagnostics before review. |
+| `consumer_unassessed` | The exact GC distribution is missing. Check the selected installation and manifest, including for builds sharing a version. |
+| `target_unassessed` | The GC distribution is listed but the exact Codex target is missing. Verify the producer version and [request an assessment](#request-an-assessment) if needed. |
+| `ambiguous` | Multiple withdrawn targets share this version. Check the exact source identity. |
+| `first_client_upgrade_required` | Follow the [side-by-side upgrade procedure](recovery.md#upgrade-an-installed-release) and retain earlier installations needed by unresolved receipts. |
+| `withdrawn` | Read the reason and stop relying on the prior assessment. |
+| `superseded` | Review the replacement and its conditions before selecting it. |
+| `channel_unavailable` | Check the verifier, connectivity and reported error. Saved information cannot establish freshness. |
+| `unknown` | Inspect saved status for the same installation before another change. |
+
+Use `codex-session-gc explain target_unassessed` or substitute the exact catalog
+decision above. For a support operation reporting `unknown`, use
+`codex-session-gc explain support_unknown`. The shorter topic `unknown`
+concerns cleanup recovery.
+
+### Request an assessment
+
+If the exact GC build or Codex target is missing, use the Codex assessment
+request in [Get help](index.md#get-help-or-contribute). Give the GC and Codex
+versions, platform and interface. Include the public release manifest identifier
+if known. Keep paths, receipts, logs, credentials and session data private.
 
 ### Select a verified replacement
 

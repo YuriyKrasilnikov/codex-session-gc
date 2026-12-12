@@ -13,6 +13,7 @@ from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Select, Static
 
+from codex_session_gc.cli.help_screen import HELP_BINDING, HelpScreen, help_hint
 from codex_session_gc.cli.storage_display import diagnostic_evidence_line, diagnostic_subject_line
 from codex_session_gc.inventory.storage import PAGE_LIMIT
 
@@ -27,6 +28,7 @@ class StorageDiagnosticScreen(Screen[None]):
     """View observed problems and their incoming and outgoing evidence."""
 
     BINDINGS: ClassVar = [
+        HELP_BINDING,
         Binding("space", "ignore_space", show=False, priority=True),
         Binding("escape", "back", "Back", priority=True),
         Binding("q", "back", "Back", priority=True),
@@ -70,6 +72,7 @@ class StorageDiagnosticScreen(Screen[None]):
             yield Button("Problems", id="diagnostic-problems")
             yield Button("Providers", id="diagnostic-providers")
             yield Button("Back", id="diagnostic-back")
+        yield help_hint()
 
     def on_mount(self) -> None:
         """Start diagnostic observation without blocking the terminal."""
@@ -197,6 +200,16 @@ class StorageDiagnosticScreen(Screen[None]):
             case "diagnostic-next" if self._next_offset is not None:
                 self._offset = self._next_offset
                 self._render_page()
+
+    def action_context_help(self) -> None:
+        """Include the highlighted subject or relation from this page only."""
+        table = self.query_one(DataTable)
+        context = "Storage diagnostics"
+        if table.row_count:
+            context += f" · {table.get_row_at(table.cursor_row)[0]}"
+        elif self._subject_id is not None:
+            context += f" · {self._subject_id}"
+        self.app.push_screen(HelpScreen(context, "storage_diagnostics", "storage"))
 
     def action_ignore_space(self) -> None:
         """Keep the underlying cleanup selection inaccessible."""

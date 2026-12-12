@@ -62,6 +62,13 @@ Open the terminal interface. The receipt directory must be outside the home.
 "$GC" ui --home "$GC_HOME" --helper "$GC_HELPER" --receipt-dir "$GC_RECEIPTS"
 ```
 
+Press **F1** for offline help with the current screen, field or highlighted
+row. In Preview, match the reason beside each retained ID to its explanation.
+Use the arrow keys or Page Up and Page Down to scroll. **Esc** or **F1**
+returns to the same screen. Opening help leaves your selection and typed
+confirmation intact. It starts no scan and opens no links. A running task
+can still finish while you read.
+
 1. Choose **Project summary**. Highlight a directory, check its full path in
    the details and press Enter to filter the list. This selects no histories.
 2. In **Works**, press Enter to expand a stopped work group. Move to an
