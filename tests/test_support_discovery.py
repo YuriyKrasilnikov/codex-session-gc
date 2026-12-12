@@ -55,14 +55,16 @@ class _ResponseWriter:
     """Model graceful close and abort for a controlled HTTP response."""
 
     def __init__(self, *, unread: bool) -> None:
+        self.request = b""
         self.transport = self
         self.unread = unread
         self.aborted = False
         self.closed = False
         self.waited = False
 
-    def write(self, _data: bytes) -> None:
+    def write(self, data: bytes) -> None:
         """Accept the fixture request."""
+        self.request += data
 
     async def drain(self) -> None:
         """Complete the fixture write."""
@@ -300,11 +302,17 @@ def test_completed_job_requires_known_conclusion(conclusion: str | None) -> None
         "/actions/runs/51/attempts/2",
     ],
 )
-def test_publisher_fixed_api_routes_are_allowed(suffix: str) -> None:
+def test_publisher_fixed_api_routes_are_allowed(
+    monkeypatch: pytest.MonkeyPatch, suffix: str
+) -> None:
     """The publisher's exact public metadata requests use the channel transport."""
     host, target = _target(API_BASE + suffix, purpose="compatibility")
     if host != "api.github.com" or target != f"/repos/{REPOSITORY}{suffix}":
         pytest.fail("Publisher route was not retained")
+    publisher = HttpsTransport(purpose="compatibility", publisher_token=_CREDENTIAL)
+    _check_requests(
+        monkeypatch, publisher, API_BASE + suffix, [not suffix.startswith("/deployments")]
+    )
 
 
 @pytest.mark.parametrize(
@@ -402,3 +410,123 @@ def test_truncated_response_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
     asyncio.run(run())
     if not writer.aborted or writer.closed or writer.waited:
         pytest.fail("Truncated response did not abort")
+
+
+_CREDENTIAL = "fixture_credential"
+_SUCCESS = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+_LATEST = API_BASE + "/releases/latest"
+
+
+def _check_requests(
+    monkeypatch: pytest.MonkeyPatch,
+    transport: HttpsTransport,
+    url: str,
+    authorized: list[bool],
+    *,
+    responses: tuple[bytes, ...] = (_SUCCESS,),
+) -> None:
+    writers: list[_ResponseWriter] = []
+
+    async def connect(
+        *_args: object, **_kwargs: object
+    ) -> tuple[asyncio.StreamReader, _ResponseWriter]:
+        reader = asyncio.StreamReader()
+        reader.feed_data(responses[len(writers)])
+        reader.feed_eof()
+        writer = _ResponseWriter(unread=False)
+        writers.append(writer)
+        return reader, writer
+
+    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+    if _CREDENTIAL in repr(transport):
+        pytest.fail("Transport representation exposed the publisher credential")
+
+    async def run() -> None:
+        data = bytearray()
+        await transport.get(
+            url, limit=2, deadline=asyncio.get_running_loop().time() + 5, sink=data.extend
+        )
+        if data != b"ok":
+            pytest.fail("Unexpected response body")
+
+    try:
+        asyncio.run(run())
+    finally:
+        for writer, expected in zip(writers, authorized, strict=True):
+            headers = [
+                line
+                for line in writer.request.split(b"\r\n")
+                if line.lower().startswith(b"authorization:")
+            ]
+            if headers != ([f"Authorization: Bearer {_CREDENTIAL}".encode()] if expected else []):
+                pytest.fail("Unexpected authorization header")
+            if writer.request.count(_CREDENTIAL.encode()) != int(expected):
+                pytest.fail("Credential appeared outside the authorization header")
+
+
+def test_release_metadata_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only stable release lookups and exact tag references use the job credential."""
+    transport = HttpsTransport(publisher_token=_CREDENTIAL)
+    for suffix in (
+        "/releases/latest",
+        "/releases/tags/v1.0.2",
+        "/git/ref/tags/v1.0.2",
+        "/git/tags/" + "a" * 40,
+    ):
+        _check_requests(monkeypatch, transport, API_BASE + suffix, [True])
+    for url in (
+        _LATEST + "?extra=1",
+        _LATEST.replace(REPOSITORY, "another/repo"),
+        _LATEST.replace("api.github.com", "github.com"),
+        API_BASE + "/releases/assets/1",
+        API_BASE + "/releases/tags/v01.0.2",
+        API_BASE + "/git/ref/tags/v1.0.2/other",
+        API_BASE + "/git/tags/" + "a" * 39,
+        f"https://github.com/{REPOSITORY}/releases/download/v1.0.2/bundle",
+    ):
+        _check_requests(monkeypatch, transport, url, [False])
+
+
+def test_anonymous_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Installed clients ignore ambient credentials and public publisher reads stay anonymous."""
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.setenv(name, _CREDENTIAL)
+    _check_requests(monkeypatch, HttpsTransport(), _LATEST, [False])
+    _check_requests(
+        monkeypatch, HttpsTransport("compatibility"), API_BASE + "/git/ref/heads/main", [False]
+    )
+    channel = HttpsTransport("compatibility", publisher_token=_CREDENTIAL)
+    _check_requests(monkeypatch, channel, PAGES_BASE + "current.json", [False])
+    _check_requests(
+        monkeypatch, channel, f"https://raw.githubusercontent.com/{REPOSITORY}/main/file", [False]
+    )
+
+
+@pytest.mark.parametrize("value", ["", "a\r\nb", "a b", "a\t", "b\0", "é", "a=b"])
+def test_invalid_credentials(value: str) -> None:
+    """Reject malformed bearer tokens without echoing them."""
+    with pytest.raises(DownloadError, match=r"^Invalid publisher credential\.$"):
+        HttpsTransport(publisher_token=value)
+
+
+def test_redirects_never_receive_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Redirecting to an approved API route cannot activate authentication."""
+    transport = HttpsTransport(publisher_token=_CREDENTIAL)
+    asset = "https://github.com/asset"
+    for start, end in ((_LATEST, _LATEST), (_LATEST, asset), (asset, _LATEST)):
+        redirect = f"HTTP/1.1 302 Found\r\nLocation: {end}\r\n\r\n".encode()
+        _check_requests(
+            monkeypatch, transport, start, [start == _LATEST, False], responses=(redirect, _SUCCESS)
+        )
+
+
+@pytest.mark.parametrize(
+    "reply", [b"HTTP/1.1 403 Denied\r\n\r\n", b"HTTP/1.1 200 OK\r\nBad\r\n\r\n"]
+)
+def test_authenticated_failure(monkeypatch: pytest.MonkeyPatch, reply: bytes) -> None:
+    """Denials and malformed replies fail without falling back to an anonymous request."""
+    transport = HttpsTransport(publisher_token=_CREDENTIAL)
+    with pytest.raises(DownloadError) as error:
+        _check_requests(monkeypatch, transport, _LATEST, [True], responses=(reply,))
+    if _CREDENTIAL in str(error.value):
+        pytest.fail("Failure exposed the publisher credential")

@@ -16,6 +16,7 @@ from codex_session_gc.installation.provenance import REPOSITORY
 if TYPE_CHECKING:
     from codex_session_gc.installation.download import Transport
 
+STABLE_TAG = re.compile(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 _API = f"https://api.github.com/repos/{REPOSITORY}"
 
 
@@ -72,10 +73,7 @@ async def fetch_metadata(
 
 
 def _tag(value: object) -> tuple[str, str]:
-    if (
-        not isinstance(value, str)
-        or re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value) is None
-    ):
+    if not isinstance(value, str) or STABLE_TAG.fullmatch(value) is None:
         _fail("A stable vX.Y.Z release tag is required.")
     return value, value[1:]
 
