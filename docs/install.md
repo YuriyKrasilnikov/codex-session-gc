@@ -87,7 +87,7 @@ Do not repeat the switch. [Recovery and upgrades](recovery.md#upgrade-an-install
 covers ambiguous results, unmanaged launchers and custom directories.
 
 **Next, [review a project](getting-started.md).** No client configuration is
-needed. [Registering an MCP server](index.md#mcp) and
+needed. [Registering an MCP server](mcp.md#register-the-installed-server) and
 [selecting a support assessment](compatibility.md#selecting-an-assessment)
 are separate actions.
 

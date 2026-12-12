@@ -27,27 +27,28 @@ Already installed? [Upgrade without losing recovery options](docs/recovery.md#up
 ## Diagnose compatibility
 
 [Check the local helper and databases](docs/getting-started.md#diagnose-compatibility)
-separately from the [selected support assessment](docs/index.md#check-support-for-a-codex-version).
+separately from the [selected support assessment](docs/compatibility.md#selecting-an-assessment).
 
 ## Inspect disk usage
 
 [Rank projects by stored bytes](docs/getting-started.md#inspect-disk-usage)
-or [investigate missing files](docs/index.md#inspect-disk-usage).
+or [investigate missing files](docs/cleanup.md#inspect-disk-usage).
 
 ## Browse and select
 
 [Open the terminal interface](docs/getting-started.md#browse-and-select)
-to review a selection without deleting it. [Protect a history](docs/contract.md#protect-a-history-with-keep)
-or [save a rule](docs/contract.md#saved-selection-rules) for later reviews.
+to review a selection without deleting it. [Protect a history](docs/cleanup.md#protect-a-history-with-keep)
+or [save a rule](docs/cleanup.md#saved-selection-rules) for later reviews.
 
 ## CLI preview and cleanup
 
 [Preview exact IDs](docs/getting-started.md#preview-with-the-cli).
-[CLI cleanup](docs/index.md#cli-preview-and-cleanup) deletes without a second prompt.
+[CLI cleanup](docs/cleanup.md#cli-preview-and-cleanup) deletes without a second prompt.
 
 ## MCP
 
-[Register the server](docs/index.md#mcp) and verify which version answers your client.
+[Register the server](docs/mcp.md#register-the-installed-server) and
+[verify which version answers your client](docs/mcp.md#verify-the-actual-connection).
 
 ## Results after interruption
 
@@ -55,7 +56,7 @@ or [save a rule](docs/contract.md#saved-selection-rules) for later reviews.
 
 ## Metadata and AI clients
 
-[Check what the client can share](docs/index.md#metadata-and-ai-clients) before connecting.
+[Check what the client can share](docs/mcp.md#metadata-and-ai-clients) before connecting.
 
 ## Source checkout
 

@@ -1,0 +1,243 @@
+# Review and clean up selected histories
+
+For a read-only walkthrough, start with [your first review](getting-started.md).
+If a deletion might already have started, [recover the saved attempt](recovery.md)
+before making a new selection.
+
+[Find large projects](#inspect-disk-usage) · [Terminal](#browse-and-select) ·
+[CLI](#cli-preview-and-cleanup) · [MCP](mcp.md) ·
+[Attachments](#clean-up-an-attachment-and-its-source) ·
+[Keep](#protect-a-history-with-keep) · [Rules](#saved-selection-rules)
+
+Use the [matched installation](install.md) for the home you intend to inspect.
+Replace each example path and UUID. Before cleanup, stop the selected work,
+let related metadata and reference updates finish, and check the
+[conditions for your version](compatibility.md#release-qualifications).
+A closed agent label alone cannot tell you whether a writer is still active.
+
+## Inspect disk usage
+
+```sh
+codex-session-gc storage --home /absolute/codex-home
+codex-session-gc storage --home /absolute/codex-home --objects missing --json
+codex-session-gc storage-diagnostics --home /absolute/codex-home --thread THREAD_UUID --providers --json
+codex-session-gc catalogue summary --home /absolute/codex-home --rank closed_agent_bytes --json
+```
+
+Storage reports logical and filesystem-allocated bytes, including data outside
+the session catalogue. Diagnostics explain observed missing objects and
+relationships. `--providers` inspects bounded history headers for physical
+dependencies. The catalogue summary ranks projects by `stored_bytes` by default
+in both CLI and MCP. The example ranks observed closed ordinary agent bytes.
+For the same ranking in MCP, pass `rank="closed_agent_bytes"` to
+`catalogue_summary`. In the terminal interface, open **Storage** and choose
+**Problems**. These views leave the selection unchanged. For diagnostics
+on a physical rollout, replace `--thread THREAD_UUID` with
+`--rollout ROLLOUT_UUID`. Check coverage and truncation before drawing
+conclusions from missing rows. [Trace storage in MCP](mcp.md#investigate-missing-storage).
+
+### Read a project ranking
+
+The CLI summary returns one page at a time. When JSON includes a non-null
+`next_offset`, use it as `--offset` on the next request, keeping the same
+filters and rank. Each CLI request observes storage afresh.
+
+In **Project summary**, switch from **All stored bytes** to **Closed ordinary
+agent bytes** to reproduce the example on the current matches. Select a project
+row with Enter to filter by its exact stored working directory. Preserve case
+and spelling. Projects with different stored paths remain separate even if
+both paths reach the same directory.
+
+Rankings use descending known bytes. Incomplete totals with no known bytes
+come last. For tied byte counts, complete observations come first, then paths
+in ascending order. A `+` in the table or a null `stored_bytes` means that
+`known_stored_bytes` gives only a lower bound. An exact zero is different.
+For a missing object, inspect the diagnostic subjects and provider links
+before deciding what to retain. A surviving history may need the physical
+file that holds an earlier version of another history.
+
+Stored bytes describe file lengths. Allocated bytes describe filesystem space.
+Even the conditional estimate for selected files cannot predict free space
+after cleanup. Use a fresh storage observation to compare totals afterwards,
+allowing for unrelated activity.
+
+## Browse and select
+
+Open the terminal interface in an interactive terminal:
+
+```sh
+codex-session-gc ui --home /absolute/codex-home \
+  --receipt-dir /absolute/receipt-directory
+```
+
+The interface can discover the matched bundled helper. Use `--helper` to select
+one explicitly. The receipt directory must be outside the Codex home.
+
+1. Browse work groups or individual histories. Filter by project, activity,
+   size, archive state or type. Enter expands a group and Space toggles a history.
+   **Select matches** can select many histories at once. Check the result
+   before changing filters. On a short screen, scroll the content and use Tab
+   to reach the actions.
+2. Choose **Review selection** to inspect all selected IDs, including those hidden
+   by filters. A contextual parent is not selected automatically. Remove
+   unwanted IDs, including any that can no longer be resolved, or clear the
+   selection and start again. If the filter is invalid, correct it before
+   interpreting the visible and hidden counts.
+3. Choose **Back** or press Esc, then choose **Preview**. Review the fresh preview, exact
+   IDs and retention reasons. Type `DELETE` and choose **Execute DELETE** only
+   when you authorize that selection. Native checks can still refuse or narrow it.
+
+Highlight a history and press `k` to set **Keep** or `u` to clear it. Keep
+protects the exact history across manual and rule-based cleanup. Restart older
+cleanup clients on a Keep-capable release before relying on the mark. See
+[Keep commands and recovery](#protect-a-history-with-keep).
+
+Attached histories may retain their source. Review and remove chosen attachments
+with their own confirmation and receipt, then preview the source again. See
+[attachment cleanup](#clean-up-an-attachment-and-its-source).
+For repeatable selections, [save a cleanup rule](#saved-selection-rules).
+
+### Choose an age boundary
+
+The terminal **Activity strictly before UTC** field and MCP `before` or
+`cutoff` accept a calendar date such as `2026-01-01` for midnight UTC.
+Use the full instant `2026-01-01T00:00:00Z` for CLI `--cutoff`. A history
+active at that instant is outside the selection. Clearing the terminal date
+removes the age condition for selected IDs. Recheck the entire selection
+after changing it, including IDs hidden by other filters.
+
+## CLI preview and cleanup
+
+The CLI can preview a stopped work root and an exact selected child. The example
+uses no age filter. Replace both UUIDs with the IDs you reviewed.
+
+```sh
+codex-session-gc plan --online --home /absolute/codex-home \
+  --closed-work PARENT_UUID --select-thread CHILD_UUID --json
+```
+
+Repeat `--closed-work` for each work root and `--select-thread` for each
+chosen history. Include a root as a selected ID only if you intend to remove
+that history too. For a dated subset, keep both flags and add
+`--cutoff 2026-01-01T00:00:00Z` to the preview and the eventual request.
+
+Inspect the complete report, including candidates, retained dependencies and
+errors. A preview is conditional and is not an executable saved plan. The
+following command performs deletion after fresh checks. **CLI `apply` does not
+ask for a second confirmation.** Run it only after authorizing the exact
+request and choosing an unused absolute receipt path in an existing
+directory outside the home.
+
+```sh
+codex-session-gc apply --online --home /absolute/codex-home \
+  --closed-work PARENT_UUID --select-thread CHILD_UUID \
+  --helper /absolute/release/codex-session-gc-native \
+  --receipt /absolute/new-cleanup.sqlite --json
+```
+
+Without `--select-thread`, a cutoff is required
+and the request considers the work's root and descendants subject to eligibility
+and retention checks. The preview can differ from the eventual outcome. More
+about selection, ownership and outcomes is in the [cleanup contract](contract.md).
+
+### Verify the result
+
+Save the operation ID, receipt location and report privately. Check individual
+units as well as the overall outcome. A retained provider, protected history
+or unselected descendant can keep a root in place. If no candidates qualify,
+there is no dispatch or receipt. If you lose the response, **do not assume that
+a missing receipt means nothing happened**. Follow [recovery](recovery.md).
+
+## Clean up an attachment and its source
+
+Preview the exact source history. The report identifies observed attachments
+that retain it and their work roots. Select and review the chosen attachments
+explicitly, then authorize their removal separately. Check the first receipt and
+its exact effects before preparing a fresh preview of the original source. A
+surviving attachment or another dependency can still retain it. Authorize source
+removal separately and use a distinct receipt.
+
+For example, if attachment B uses source A, take B's own work root from
+the report. Preview B with that root and B's ID using the [CLI example](#cli-preview-and-cleanup).
+A is outside this request. If B is protected or retained, or if its removal is
+uncertain, stop here. After confirming B's removal, repeat the preview with
+A's original root, ID and date policy. Never reuse B's receipt for A.
+
+The CLI supplies read-only `plan` commands for resolved histories. Each reads
+storage independently. Compare the reported home device and inode and review
+work roots before applying. In the terminal, enter the chosen observed child IDs in
+the source review and choose **Preview chosen children**. After confirmed
+attachment removal, choose **Fresh source preview**. In MCP, inspect
+`report.attachment_cleanup`, prepare the chosen IDs in a
+separate call, then refresh the catalogue and prepare the original source IDs
+with the original date policy. Review and authorize each confirmation.
+
+## Protect a history with Keep
+
+Use the matching helper to protect an exact history ID. In the terminal,
+highlight a history and press `k` to set Keep. Check that the ID appears
+in the status for the selected home.
+
+```sh
+codex-session-gc keep set --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
+codex-session-gc keep status --home /absolute/codex-home
+```
+
+To remove protection, press `u` on that history or clear its mark explicitly.
+
+```sh
+codex-session-gc keep clear --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
+```
+
+Clearing a mark leaves the history in place. A later deletion still needs a
+new review and authorization. MCP exposes `keep_status` in both modes and `keep_set` and `keep_clear` in
+cleanup-enabled mode. If a response is lost, check status before deciding on a
+further action. Restart older cleanup clients on a Keep-capable release before
+relying on a mark. Keep state lives in `.codex-session-gc/keep.sqlite3` in the
+selected home and should be included when preserving or restoring it. Replacing
+it offline with an older copy can roll marks back.
+
+## Saved selection rules
+
+Save a JSON document outside the Codex home. This example selects closed
+ordinary agents whose last activity was more than 90 days before evaluation.
+
+```json
+{
+  "version": 1,
+  "cwd": "/example/project",
+  "history_kind": "ordinary_agents",
+  "agent_status": "closed",
+  "older_than_days": 90
+}
+```
+
+Use `work_roots` for a list of exact root UUIDs. Combine it with `cwd` to
+restrict histories to both conditions. Choose `before` with a UTC-aware
+timestamp for a fixed boundary, or omit age. A positive `older_than_days`
+uses 24-hour days and displays the effective UTC boundary in each report.
+
+```console
+codex-session-gc plan --online --home /absolute/codex-home --rule /absolute/rule.json --json
+codex-session-gc ui --home /absolute/codex-home --rule /absolute/rule.json
+```
+
+The report shows exact matches, retained histories and conditional deletion
+candidates. Textual uses `r` to start a new evaluation. When proceeding from a
+rule selection to review, Textual refreshes the observed facts, narrows the
+previously selected rule IDs using the frozen cutoff, and prepares one fresh
+confirmation for the surviving selection. Opening a rule and pressing `r` show
+matches without preparing a physical cleanup plan. Press `r` to review newly
+eligible histories with a new clock reference. CLI and MCP policy previews still
+include their full physical result.
+
+To proceed in the CLI, use the surviving roots and exact IDs in a new
+manual plan, carrying the reported cutoff into `--cutoff` when present.
+Review that request before applying it. The rule file itself cannot be applied.
+
+MCP `preview_policy` takes the same JSON object as its `rule` argument. To
+refresh a prior evaluation, supply its `prior_ids` and, for an age rule, its
+resolved `prior_cutoff`. Review the surviving IDs before separate exact
+preparation and authorization. An independent manual preparation makes no
+claim about whether those IDs still satisfy a rule. All cleanup uses current
+Keep marks in the matched native helper.

@@ -1,0 +1,404 @@
+# Maintaining compatibility after a Codex change
+
+Use this guide to assess a producer change. To check an installation,
+see [compatibility observations](compatibility.md#read-only-compatibility-observations).
+
+[Source comparison](#compare-source-and-prepare-a-scoped-assessment) ·
+[Witnesses](#run-a-bounded-witness) · [Support record](#prepare-a-support-record) ·
+[Publication](#publish-and-verify-an-assessment) ·
+[Build and CI](#package-construction-and-ci-acceptance) ·
+[Receipts](#profile-identity-and-receipt-consumers)
+
+## Decide what needs qualification
+
+1. Record `codex --version`, the installed executable identity and the exact storage
+   schemas/migrations. Read only the necessary schema and metadata from real
+   storage; use disposable homes for mutable experiments.
+2. Compare consumed storage/source changes with the qualified contract. Trace
+   affected board/state/history schema, serialization, compression/materialization,
+   revert/provider identity, writer locks and transaction effects through observation,
+   native execution and reconciliation. A read-only `plan` is conditional output,
+   not a complete schema or lifecycle qualification certificate.
+3. Reuse producer witnesses only when the consumed APIs and serialized fields are
+   unchanged. Add behavioral cases for affected boundaries. A new Codex version
+   alone does not require rebuilding all native source.
+4. Reconstruct and build a separate helper candidate when execution changes require
+   it; follow [native build and qualification](../native/README.md). Run the native
+   contract/physical cases and affected Python tests, preserving the exact input,
+   toolchain, artifact, outcome and scope of each observation.
+5. Authorize a new helper digest/schema in the bundled contract only after its
+   qualification is complete. Then build a wheel from the source distribution and
+   assemble a matched bundle using the documented release command. Validate the
+   installed CLI/UI/MCP outside the checkout before publishing the new artifacts.
+6. Keep validation of an unchanged execution contract outside its raw JSON profile.
+   Follow the byte-identity and receipt transition below whenever the profile changes.
+
+### Compare source and prepare a scoped assessment
+
+The comparison tool reads Git objects from an existing local repository; it does
+not fetch source or authenticate an installed Codex executable. Obtain the
+baseline and target commits independently, and choose boundaries that describe
+the contract and its witnesses. `tools/compatibility/current-boundaries.json`
+is bound to the baseline, raw profile and native-input identities it declares;
+it is not a general set of exclusions for other baselines. Review and update a
+separate declaration when those identities or the consumed boundaries differ.
+
+From this checkout, set `SOURCE_REPOSITORY` and `TRUSTED_GIT` to absolute paths,
+`BASELINE_COMMIT` and `TARGET_COMMIT` to full commit IDs, and `BOUNDARIES` to an
+absolute declaration path. Set `PROFILE_SHA256`, `NATIVE_INPUTS_SHA256` and
+`HELPER_SHA256` to the exact qualified execution identities. The following
+example uses the current six source roots and explicit finite limits; revisit
+the roots and bounds for the source being assessed:
+
+```sh
+compare_source() {
+  PYTHONPATH=src .venv/bin/python -m tools.compatibility \
+    --git "$TRUSTED_GIT" --repository "$SOURCE_REPOSITORY" \
+    --baseline "$BASELINE_COMMIT" --target "$TARGET_COMMIT" \
+    --boundaries "$BOUNDARIES" --profile-sha256 "$PROFILE_SHA256" \
+    --native-inputs-sha256 "$NATIVE_INPUTS_SHA256" --helper-sha256 "$HELPER_SHA256" \
+    --workspace codex-rs/Cargo.toml \
+    --cargo-root codex-rs/state/Cargo.toml \
+    --cargo-root codex-rs/thread-store/Cargo.toml \
+    --cargo-root codex-rs/rollout/Cargo.toml \
+    --cargo-root codex-rs/protocol/Cargo.toml \
+    --cargo-root codex-rs/message-board/Cargo.toml \
+    --cargo-root codex-rs/core/Cargo.toml \
+    --max-cargo-nodes 12000 --max-cargo-edges 30000 --max-cargo-reads 12000 \
+    --max-cargo-bytes 268435456 --cargo-seconds 180 \
+    --max-objects 12000 --max-object-bytes 268435456 --object-seconds 180 \
+    "$@"
+}
+compare_source > "$REPORT"
+sha256sum "$REPORT"
+```
+
+Use a new, controlled output path for `REPORT`. The report records exact changed
+objects and observed Cargo inputs, and remains conservative when a bound, input,
+caller, generated source or dependency cannot be established. Review the actual
+consumers and effects, including creation, fork, resume, publication and database
+ownership. Give every changed object and each reported gap an evidence-backed
+disposition within the stated scope; do not infer irrelevance solely from a path,
+file type or a missing search hit. Keep the report, evidence and their identities
+together. A successful comparison does not prove an installed binary's source.
+
+Prepare the strict `codex-session-gc-impact-assessment-v1` JSON described by
+`tools/compatibility/decision.py`, binding the exact report, commit pair, observed
+source closures, helper, profile and native-input identities. Its scope, review
+source, changed-object and boundary dispositions, gap dispositions and evidence
+are supplied claims. Evaluate it using the same inputs and limits:
+
+```sh
+compare_source --assessment "$ASSESSMENT" > "$DECISION"
+```
+
+Use a new controlled path for `DECISION` and retain both outputs. The tool
+reobserves the source and returns `unknown` if bindings or required coverage do
+not match. `reviewed_same_execution` means the supplied scoped assessment says
+the existing execution contract remains applicable; it does not authenticate
+that review, verify the running producer, or authorize cleanup. The raw source
+report can remain `UNKNOWN` while a separately reviewed scoped assessment
+reaches that result. An unresolved relevant effect remains unknown or requires
+review; an execution change requires the corresponding implementation and new
+qualification.
+
+### Run a bounded witness
+
+There is no witness command-line wrapper. The maintainer API in
+`tools/compatibility/witness.py` accepts a strict `WitnessSpec` and an explicit
+helper and optional fixture. Declare the selected cases and report format, the
+exact source-file envelope with digest and size, helper/profile/native-input
+identities, script arguments, and finite `seconds`, `output_bytes`,
+`scratch_bytes` and `free_floor_bytes`. The parser checks the declaration and
+the runner checks its declared inputs before and after execution. The source
+envelope describes the supplied files; it does not prove complete dependency
+coverage or authenticate the supplied review. See
+`tools/tests/test_compatibility_witness.py` for the declaration shape.
+
+The following invokes one already prepared declaration. Set all paths to absolute
+paths, `HELPER_BYTES` to the qualified helper size, and `FIXTURE` to the declared
+fixture path or `-` when the declaration has no fixture. `RECEIPT` must not exist.
+`SOURCE_ROOT` is this project's checkout, and `TRUSTED_PYTHON` is the Python
+executable for its prepared environment:
+
+```sh
+PYTHONPATH=src .venv/bin/python - "$SPEC" "$SOURCE_ROOT" "$HELPER" \
+  "$HELPER_BYTES" "$FIXTURE" "$TRUSTED_PYTHON" "$RECEIPT" <<'PY'
+import asyncio
+from dataclasses import asdict
+import json
+from pathlib import Path
+import sys
+
+from codex_session_gc.artifacts import ArtifactIdentity
+from tools.compatibility.witness import WitnessInputs, parse_spec, run_witness
+
+spec_path, root, helper, helper_bytes, fixture, python, receipt = sys.argv[1:]
+with Path(spec_path).open("rb") as source:
+    spec = parse_spec(source.read(1024 * 1024 + 1))
+inputs = WitnessInputs(
+    Path(helper), ArtifactIdentity(spec.execution.helper_sha256, int(helper_bytes)),
+    None if fixture == "-" else Path(fixture),
+)
+result = asyncio.run(run_witness(spec, Path(root), inputs, Path(python)))
+with Path(receipt).open("x", encoding="utf-8") as output:
+    json.dump(asdict(result), output, sort_keys=True)
+    output.write("\n")
+PY
+```
+
+The runner uses an owned disposable home and checks the expected terminal cases;
+failed, missing, skipped, truncated or over-budget cases do not become positive
+evidence. A receipt records the observed input and report identities, not an
+authenticated source review or permission to delete. Resource and deadline
+limits are cooperative around filesystem and process operations.
+
+### Prepare a support record
+
+Use the source comparison and relevant witnesses to document the exact target
+source, report digest, execution identities, evidence, conditions and remaining
+gaps. If the execution contract changes, qualify the affected implementation
+and build a matched release before claiming support for the new contract.
+
+#### Add an assessment for a published release
+
+When the qualified execution contract still applies, publish a separate
+catalog record. Leave the released bundle, its raw profile and the source
+tree's bundled `support.json` unchanged. For example, [GC 0.9.0](compatibility.md#090-behavior)
+bundles an assessment for Codex 0.177.1. Catalog revision 3 also lists
+Codex 0.177.3 under that same GC manifest with its own record and qualification.
+
+1. Find the exact distribution by `manifest_sha256` in
+   `compatibility/catalog.json`. Check its GC source and helper, profile and
+   native input digests against the release. Use those execution identities in
+   the new record. Set its target to the assessed repository, ref and commit.
+2. Compute the SHA-256 and byte length of the final JSON. Store those exact
+   bytes at `compatibility/records/<sha256>.json`. Preserve existing files
+   under their original digests. Add the new digest and size to `records`
+   in the catalog.
+3. Add the decision under that distribution's `decisions`. Bind the exact
+   target and `record_sha256`. A positive decision uses `state: "supported"`,
+   `reason: null` and a complete `supported_within_scope` record. Supply the
+   qualification report digest and scope in `qualification`. Check this
+   evidence separately from the record's own `report_sha256`. The two digests
+   can differ.
+4. Increase the catalog revision. Preserve earlier distribution identities
+   and target decisions. For a changed decision, follow the
+   [correction or withdrawal procedure](#correct-or-withdraw-a-decision).
+
+From the checkout root, set `PREVIOUS_CATALOG` to the absolute path of the
+independently authenticated preceding published catalog. Check the candidate
+against that snapshot with the same input reader used by publication.
+
+```sh
+PYTHONPATH=src .venv/bin/python - "$PREVIOUS_CATALOG" <<'PYTHON'
+from pathlib import Path
+import sys
+
+from codex_session_gc.compatibility.catalog import parse_catalog
+from tools.compatibility.publication_candidate import load_candidate
+
+previous = parse_catalog(Path(sys.argv[1]).read_bytes())
+candidate, records = load_candidate(Path.cwd(), previous)
+print("revision", candidate.revision, "records", len(records))
+PYTHON
+```
+
+This checks the transition, listed record bytes, targets, execution identities
+and supported claims. Review the intended decision in the diff as well.
+The reader cannot authenticate the preceding snapshot, establish the truth
+of a qualification or authorize publication.
+
+#### Change the bundled assessment for a future build
+
+For a new bundle, author `src/codex_session_gc/compatibility/support.json`
+against that build's qualified execution identities. Set `RECORD` to a new
+absolute output path in an existing directory. Validate and copy the bundled
+source bytes with the release tool.
+
+```sh
+PYTHONPATH=src .venv/bin/python -m tools.support_record --output "$RECORD"
+```
+
+Retain its reported SHA-256 and size. This command reads only the bundled
+record. It leaves the catalog and post-release records unchanged. Follow
+[package construction and CI acceptance](#package-construction-and-ci-acceptance)
+for the new build.
+
+Earlier individually verified release assets remain available for
+[explicit import](compatibility.md#inspect-an-individual-release-asset).
+A saved verification receipt cannot authenticate a signature afresh or
+establish the origin of an installed Codex binary.
+
+## Publish and verify an assessment
+
+Use the repository's `compatibility.yml` workflow on the main branch. Check
+preparation against the release and publication history, verification of the
+staged digest, attestation of the catalog, predeployment validation and
+readback of the deployed generation. If deployment or readback fails,
+establish which revision is actually live before preparing another change.
+Verify the [installed client's exact-version lookup](compatibility.md#selecting-an-assessment)
+and compare the displayed distribution and target with the signed decision.
+
+### Correct or withdraw a decision
+
+To correct an assessment, qualify the revised claim and reference its new
+record in a higher catalog revision. To withdraw one, set its state to
+`withdrawn`, give the reason and retain the preceding published record digest
+for that target and distribution. Verify the new publication and the observed
+status of a client with an older selection. Clients can retain an old
+selection after a withdrawal or replacement. Never roll the channel back
+to an older revision to restore a display.
+
+### Compatibility badge and matrix
+
+The README badge shows the latest supported stable Codex version for the latest
+GC release. The compatibility matrix lists all assessed versions and withdrawals.
+A dash indicates that the latest GC release has no matching positive assessment.
+Inspect the catalog and its observation time when freshness matters because
+cached displays can lag publication. Cleanup still requires its own confirmation.
+
+## Current validation boundaries
+
+Historical native storage qualification tests used disposable LocalThreadStore producers and
+independent SQL/file oracles. Positive revert cases preserve distinct logical and
+immutable physical IDs; retained providers must remain readable. Compression
+witnesses identify their actual stock producer and plain SQL pointer. Separate
+CLI/Textual/MCP integration cases run the exact qualified helper against synthetic
+homes, including mixed plain/zstd, legacy/paginated and historical representations.
+They verify selected effects, retained readability and observation after restart.
+Admission and effect cases using synthetic frames or mutated headers do not
+establish stock producer evidence or a complete Core lifecycle guarantee.
+
+Nonempty `.rollout-materialize-*` objects must refuse observation/cleanup rather
+than become selected histories. Unrelated empty regular objects remain untouched.
+Changed stat/inode/pointer identities and competing representations must refuse
+without cleanup effects. Held maintenance/writer locks and busy SQL transactions
+exercise ownership/refusal boundaries. Controlled scheduling tests establish only
+their named helper/storage invariants, not the whole upstream cancellation lifecycle.
+
+Installed 0.164 protocol schema export confirms `thread/start`, `thread/read`,
+`thread/fork`, `thread/revert`, `thread/unsubscribe` and experimental
+`rollout/compress` (null parameters). Schema presence is not a producer/lifecycle
+witness. Background compression replies do not prove worker drain. Short-lived
+materialization files require deterministic controlled tests or source exclusion;
+missing them in polling is not proof of absence. Those historical results cover
+their named storage/ownership boundaries and exact schema identities; they do not
+certify every lifecycle behavior of an installed Codex process.
+
+## Development checks
+
+Use the project's Python 3.14 environment with the default development dependencies
+and pinned build group (`uv sync --locked --group build`). Source packaging tests
+import the pinned Hatch backend. Node must also be on PATH for the ordinary
+JavaScript confirmation regression; it is not an application runtime dependency.
+Run `python -m pytest` for the Python suite, Ruff for lint/format and mypy under the
+declared project configuration.
+Native scripts require explicit `GC_NATIVE_BINARY` and `GC_NATIVE_FIXTURE` paths
+for the matching candidate; fixture-feature executables never enter the release.
+Use an explicit disposable `--basetemp` for pytest. Schema/digest admission and
+native ownership/effect validation remain enforced execution boundaries.
+
+## Package construction and CI acceptance
+
+The Python build backend is pinned in `pyproject.toml`; the `build` dependency
+group and `uv.lock` fix its environment. Prepare it with
+`uv sync --locked --group build --no-install-project --no-build --no-python-downloads`,
+then build the sdist and build the wheel from that sdist using
+`uv build --no-build-isolation`. The complete commands are in
+[native/README.md](../native/README.md#build-a-matched-python-release).
+Build dependencies are excluded from the bundle's runtime requirements.
+
+The release structure checker (`python -m tools.ci_release` from a checkout)
+derives selected files from the pinned Hatch configuration and compares complete
+source-distribution and wheel membership and bytes, including explicitly generated
+metadata. The assembler uses the same wheel source map. Checks also bind wheel
+RECORD entries, the raw profile, legal files, bundle payloads and hash-locked
+requirements to their declared source. The source-map companion is included in the
+source distribution; CI entrypoints remain checkout tools.
+
+Adding `--installed-site-packages /absolute/site-packages` compares installed
+project package and metadata files with the verified wheel. Named installer
+records and source-derived bytecode are classified separately; their bytes are
+not claimed to equal source bytes. Generated command wrappers and other installed
+distributions are outside this file comparison. These checks do not execute the
+helper or qualify installed behavior; CLI, Textual and MCP require separate
+behavioral gates. The complete artifact checker command is in the linked native
+build instructions.
+
+Native reuse is admitted only when the checkout's complete declared native input
+set, raw profile and downloaded qualified release artifact match their pinned
+identities. A changed native input or profile refuses reuse; it requires separate
+candidate qualification rather than a newly calculated digest being accepted
+automatically. Package structure, native execution and installed interface checks
+remain separate acceptance boundaries.
+
+The workflows use the managed `ubuntu-26.04` x86-64 runner with pinned actions,
+uv 0.12.8 and Python 3.14.7. They check runner identity and git/curl availability
+before source acquisition, and record the actual image version, kernel, libc,
+Python, uv, checkout commit and lock identity. The hosted image label is mutable;
+these records identify a run rather than promise an immutable operating system.
+The artifact lane refuses an unsupported ABI instead of selecting another helper.
+
+The source lane imports from the checkout's `src` directory and evaluates Ruff,
+mypy and the Python test partition. The required native lane supplies the exact
+qualified helper to `test_mcp_native.py`, `test_mcp_disconnect.py` and
+`test_mixed_native.py`; those modules are explicitly excluded from the source
+lane. The CI pytest observer makes skipped cases fail their declared partition.
+Rust qualification fixtures are not rebuilt or rerun for Python-only changes.
+
+When the source declares no native transport locator, hosted artifact runs for
+PRs and eligible main pushes take a staged source-only route. The artifact
+workflow skips main pushes limited to the bundled support record or
+`compatibility/**`. Catalog publication has its own workflow. Staged runs
+validate the source qualification but neither acquire nor upload a native component, assemble release outputs, or
+attest an assembly or support record. This route does not qualify native or
+installed interfaces. A declared locator must identify an available release asset in this repository.
+Pull requests acquire it anonymously. An isolated acquisition job on the
+canonical main branch can read an asset from a draft release using a repository
+token with contents write permission. Push and pull request jobs check the
+downloaded size and digest before transferring the component. Manual support
+runs on main check asset availability with a HEAD request. A malformed locator
+or failed acquisition fails the run.
+
+For a native change with a staged component, a maintainer can dispatch
+`artifacts.yml` on the canonical `main` branch with `mode=candidate`.
+Supply the complete reviewed `candidate_sha`, plus the independently checked
+`candidate_archive_sha256` and `candidate_archive_bytes`. The acquisition job
+compares these values with the selected source's locator before download and
+checks the fetched bytes before transfer. Keep candidate material and any
+test outputs suitable for the repository's artifact readership. The draft
+release's access rules do not make transferred Actions artifacts private.
+
+For the stock cases, also supply `fixture_asset_id`, `fixture_sha256` and
+`fixture_bytes` together. The verifier requires the fixture digest from the
+candidate's qualification and the exact downloaded bytes. With no fixture the
+stock lane is skipped. The candidate lane reports the actual checked-out
+source separately from the workflow run's main-branch identity. Match that
+source to the reviewed PR head before accepting the result, and recheck
+after a changed head. Candidate runs do not attest an assembly or support
+record. A staged source-only success remains insufficient for native or
+installed acceptance.
+
+The artifact lane builds the sdist, builds its wheel, checks the matched bundle,
+and installs that bundle into a separate environment outside the checkout.
+The installed-file gate compares project bytes against the selected source and
+wheel before behavioral tests. Installed tests remove the source import path,
+verify the installed module origin, and exercise doctor, CLI, Textual, MCP and
+receipt observation without replay.
+Each run uses disposable test homes and temporary caches, bounded job timeouts,
+and short-lived result artifacts. Build and test jobs have read-only repository permissions. It does not
+publish a release. A successful hosted run qualifies only its recorded source,
+artifacts and named interfaces; local container compatibility probes do not
+substitute for that run or establish the full upstream application lifecycle.
+
+## Profile identity and receipt consumers
+
+The saved qualified profile is the entire Payload, including the raw contract JSON
+bytes. Editing `qualification_evidence`, `source_identity` or JSON formatting can
+prevent fresh observation of older unresolved receipts even when helper bytes,
+schemas and wire version remain unchanged. Keep new-version validation evidence
+outside an unchanged raw profile when no execution-contract change is required.
+For any raw profile byte change, follow the
+[receipt consumer transition](recovery.md#upgrade-an-installed-release).
+Semantic JSON equivalence is insufficient. There is no profile rewrite or migrator.

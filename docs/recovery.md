@@ -1,15 +1,38 @@
 # Recovery receipts
 
+**Lost a reply or cancelled cleanup? Keep the original receipt and operation
+ID. Do not repeat deletion to discover the result.** Leave dependent changes
+on hold while the result is uncertain.
+
+| Symptom | Start here | Evidence to preserve |
+| --- | --- | --- |
+| CLI, terminal or MCP cleanup stopped responding | [Cleanup](#cleanup) | Receipt path, operation UUID, original installation and report |
+| The launcher may have switched versions | [Installer activation](#installer-activation) | Installation UUID, application and bin directories, verified installer |
+| A support check or update failed | [Compatibility update](#compatibility-update) | Installation UUID, selected record and verification context |
+| A Keep response was lost | [Inspect marks](cleanup.md#protect-a-history-with-keep) | Selected home and exact history ID |
+
 [Interpret outcomes](#interpreting-outcomes-and-changing-versions) ·
 [Upgrade](#upgrade-an-installed-release) · [Historical 0.5.0 replacement](#replace-an-existing-050-installation)
 
-Keep the original receipt after cancellation, disconnect, partial/unknown result
-or a lost reply. Do not repeat the original delete command to discover its result.
+## Cleanup
 
-Imported support verification records are separate from cleanup receipts. Losing
-or replacing a support record cannot resolve a cleanup outcome, and an unavailable
-record does not select the bundled record automatically. Use the same explicit
-installation, record digest and context digest when observing it again.
+Find the receipt for the original attempt.
+
+- **CLI** — Use the absolute `--receipt` path from the original command.
+- **Terminal interface** — Use the path printed after `Receipt:`. The filename
+  is `cleanup-<UUID>.sqlite`. The interface generates this UUID separately
+  from the operation ID.
+- **MCP** — Call `cleanup_status` with the original `operation_id` first.
+  This reads saved evidence in either mode. The receipt is
+  `<operation_id>.sqlite` in the original receipt directory.
+
+Check the [receipt locations](#upgrade-an-installed-release) if the path
+is missing. If you cannot match the receipt or its evidence to the original
+attempt, the outcome remains unknown. Do not guess a path or retry deletion.
+
+If the server is unavailable or the delivery remains uncertain, run this
+with the installation that created the receipt. Reconciliation can append
+evidence. In cleanup-enabled MCP, use `reconcile_cleanup` with the same ID.
 
 ```console
 codex-session-gc reconcile --online --receipt /absolute/cleanup.sqlite --json
@@ -18,7 +41,6 @@ codex-session-gc reconcile --online --receipt /absolute/cleanup.sqlite --json
 Reconcile accepts no home, helper or selection override and never starts another
 helper, sends deletion or continues undispatched work. Its scope is
 `saved_journal_units`; roots skipped before receipt creation are outside that scope.
-MCP uses the original operation UUID with `cleanup_status` or `reconcile_cleanup`.
 A duplicate apply observes its saved attempt; a different confirmation digest
 under the same UUID is refused. An unclaimed MCP reference cannot execute after
 a server restart. A completed pre-dispatch refusal is retained by that process;
@@ -31,6 +53,41 @@ read status. Reconciliation can append evidence and requires the cleanup
 capability. When the intended attachment removals are confirmed, preview the
 original source again. Any subsequent source removal has its own authorization,
 attempt and receipt.
+
+## Installer activation
+
+Use the [verified installer](install.md#activate-the-release) with
+`--action status` and the original installation ID. Preserve the original
+`--install-dir` and `--bin-dir` if customized. For a recorded activation
+intent, use `--action reconcile` with that same ID and directories.
+It records an observed terminal state without repeating or reversing the switch.
+
+- `active` means the intended launcher and intact release were observed.
+  Confirm the version via the launcher and [reconnect MCP](mcp.md#verify-the-actual-connection).
+- `not_activated` means the previous launcher state was observed.
+- `unknown` means the switch remains unresolved. Preserve both installations
+  and the activation evidence. Do not force a switch.
+
+A completed stage with no activation intent is a separate case. Follow the
+[activation steps](install.md#activate-the-release) for that staged ID.
+
+## Compatibility update
+
+Run `codex-session-gc support status` on the same managed installation.
+Compare the selection and last catalog observation with the record you
+expected. A failed check cannot establish freshness. Missing selected data
+can leave the assessment unavailable. Use the same installation, record
+digest and context digest to inspect an imported record. Follow the
+[assessment procedure](compatibility.md#selecting-an-assessment) to check
+again or explicitly change the selection. Neither action repairs a cleanup
+receipt or resolves an interrupted launcher switch.
+
+## When evidence is missing
+
+If you cannot verify the original consumer or recover its evidence, keep
+the outcome unresolved. Independent read-only inspection can continue.
+For help, describe the command or tool, versions, outcome and redacted
+error. Keep raw receipts, home paths, session titles and credentials private.
 
 ## Receipt format and evidence
 
@@ -61,7 +118,15 @@ evidence to the existing receipt, preserving the original request and delivery.
 
 ## Interpreting outcomes and changing versions
 
-Confirmed, refused, partial and unknown describe different boundaries. Original
+| Result | Next action |
+| --- | --- |
+| `confirmed` | Check the recorded scope, effects and any retained IDs before proceeding. |
+| `refused` | Inspect the reason and affected units. Resolve the cause before considering a new review. |
+| `partial` | Preserve completed work. Identify skipped, refused and uncertain units separately. |
+| `unknown` | Inspect ownership and unit evidence with the original consumer. Keep dependent work on hold. |
+| `not_dispatched` (unit only) | No request was recorded for this unit at observation time. Check whether the original call is still in progress. |
+
+Original
 delivery and observed final state remain distinct. `CONFIRMED_FINAL_STATE` means
 selected effects were observed absent within the declared bound; it does not
 attribute every effect to the original invocation or measure reclaimed space.
@@ -127,7 +192,7 @@ There is no fallback to a retired wire format or automatic journal migration.
    storage schema can refuse the old consumer; do not rewrite its profile to force
    it to proceed.
 4. Follow the verification, staging, activation and status commands in the
-   [installation guide](../README.md#download-and-install) for the selected
+   [installation guide](install.md) for the selected
    release. Keep the old installation and its receipts while they are needed.
    Use the installation ID returned by staging and check the chosen home and
    receipt locations before activation. If the current launcher is unmanaged,
@@ -141,18 +206,14 @@ There is no fallback to a retired wire format or automatic journal migration.
    is not replaced. After activation, use the new absolute CLI path and switch
    the MCP registration as described below.
 
-   `--action status` observes the completed staged installation or an existing
-   activation intent. A completed staged installation without an activation
-   intent can be activated by its ID. For an existing intent, inspect status and
-   use the verified installer with `--action reconcile` and that ID. Reconciliation
-   records an observed terminal state when established. An ambiguous switch remains
-   unknown. Reconciliation does not resume installation or retry a switch. An
-   installed consumer that provides `codex-session-gc update` accepts the same
-   installer arguments. Version 0.4.0 does not provide that command. Open the new
-   UI or run a read-only `plan` to check observation of the chosen home.
+   Use [activation status and reconciliation](#installer-activation) to resolve
+   an interrupted switch. An installed consumer that provides
+   `codex-session-gc update` accepts the same installer arguments. Version
+   0.4.0 does not provide that command. Open the new UI or run a read-only
+   `plan` to check observation of the chosen home.
 5. Before replacing an MCP registration, confirm the old client has no outstanding
-   cleanup calls and retain all unresolved UUIDs/receipts. Use the [registration command](index.md#mcp)
-   with the new Python/helper paths and the same chosen home/receipt roots;
+   cleanup calls and retain all unresolved UUIDs/receipts. Use the [registration
+   command](mcp.md#register-the-installed-server) with the new Python/helper paths and the same chosen home/receipt roots;
    then reconnect the client. Re-registering does not resolve an unknown operation.
    A managed installation's reported command also fixes the support application
    directory and installation ID. Later support records can be selected by digest
