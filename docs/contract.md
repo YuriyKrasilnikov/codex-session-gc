@@ -40,6 +40,47 @@ each unit before destructive effects, including a mark written after review.
 On a lost Keep reply, inspect its observed status. A new delete request still
 requires its own explicit authorization.
 
+## Clean up an attachment and its source
+
+Preview the exact source history. The report identifies observed attachments
+that retain it and their work roots. Select and review the chosen attachments
+explicitly, then authorize their removal separately. Check the first receipt and
+its exact effects before preparing a fresh preview of the original source. A
+surviving attachment or another dependency can still retain it. Authorize source
+removal separately and use a distinct receipt.
+
+The CLI supplies read-only `plan` commands for resolved histories. Each reads
+storage independently. Compare the reported home device and inode and review
+work roots before applying. In Textual, enter the chosen observed child IDs in
+the source review and choose **Preview chosen children**. After confirmed
+attachment removal, choose **Fresh source preview**. In MCP, inspect `attachment_cleanup`, prepare the chosen IDs in a
+separate call, then refresh the catalogue and prepare the original source IDs
+with the original date policy. Review and authorize each confirmation.
+
+## Protect a history with Keep
+
+Use the matching helper to set or clear a mark for an exact history ID. Status
+reads the marks in the selected home.
+
+```sh
+codex-session-gc keep set --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
+codex-session-gc keep status --home /absolute/codex-home
+```
+
+To explicitly remove protection from that history, clear its mark.
+
+```sh
+codex-session-gc keep clear --home /absolute/codex-home --helper /absolute/release/codex-session-gc-native THREAD_UUID
+```
+
+In Textual, highlight a history and press `k` to set Keep or `u` to clear it.
+MCP exposes `keep_status` in both modes and `keep_set` and `keep_clear` in
+cleanup-enabled mode. If a response is lost, check status before deciding on a
+further action. Restart older cleanup clients on a Keep-capable release before
+relying on a mark. Keep state lives in `.codex-session-gc/keep.sqlite3` in the
+selected home and should be included when preserving or restoring it. Replacing
+it offline with an older copy can roll marks back.
+
 ## Saved selection rules
 
 Save a JSON document outside the Codex home. This example selects closed
@@ -156,37 +197,16 @@ local server operator.
 
 ## Native execution
 
-The 0.6.0 contract uses wire 7 and the bundled exact state, thread history
-and companion schemas. The reissued package bundles a `supported_within_scope`
-record for selected stopped local stock Codex 0.171.0 work within the documented
-conditions, based on bounded observations made before reissue. The earlier
-0.6.0 package retains its original `review_required` record. The observations
-do not establish a complete live lifecycle. See [compatibility](compatibility.md).
+The qualified native contract uses wire 7 and the exact bundled state,
+thread-history and companion schemas. Consult the [compatibility conditions](compatibility.md)
+for the selected release, producer, environment and history modes.
 
-The 0.5.2 contract uses the exact state schema through migration 64
-and thread history schema through migration 9, with its bundled companion
-schemas. Its Python application and native helper use SQLite 3.54.1. The
-locally verified scope covers selected stopped stock Codex 0.171.0 work; see
-[compatibility](compatibility.md) for the observations and remaining limits.
-Unknown Guardian sources, including `Internal`, remain protected. Retain an
-older consumer while unresolved receipts require its exact profile and wire.
-For 0.5.2, cleanup refuses before effects when a selected
-`session_model_ids` namespace is nonempty and a retained consumer uses it or
-relevant ownership cannot be resolved. Selecting a worker alone does not delete
-its parent’s namespace.
-
-The 0.5.1 admission is scoped to qualified local stock Codex 0.166.0 persistent
-public CLI and app-server workflows, with MAv1 and MAv2 qualified separately.
-Custom internal host controllers and arbitrary direct ephemeral-library access are
-outside this scope.
-
-For 0.5.1, 0.5.2 and 0.6.0, related selected-thread metadata updates
-and dependency-reference publication (for example, a new fork history reference)
-must finish before cleanup; acquiring a writer guard does not independently
-certify their completion.
-A lifecycle label or age does not establish inactivity. Each affected
-rollout, SQLite and log location must be on a qualified local filesystem; NFS,
-cross-host coordination and concurrent offline replacement are outside the scope.
+Related selected-thread metadata updates and dependency-reference publication
+(for example, a new fork history reference) must finish before cleanup. Acquiring
+a writer guard does not independently certify their completion. A lifecycle
+label or age does not establish inactivity. Each affected rollout, SQLite and
+log location must be on a qualified local filesystem. NFS, cross-host coordination
+and concurrent offline replacement are outside the scope.
 
 Only the separately qualified native helper mutates session storage. It must
 match the bundled binary digest, wire format, exact schemas and migrations.

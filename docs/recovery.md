@@ -1,5 +1,8 @@
 # Recovery receipts
 
+[Interpret outcomes](#interpreting-outcomes-and-changing-versions) ·
+[Upgrade](#upgrade-an-installed-release) · [Historical 0.5.0 replacement](#replace-an-existing-050-installation)
+
 Keep the original receipt after cancellation, disconnect, partial/unknown result
 or a lost reply. Do not repeat the original delete command to discover its result.
 
@@ -123,45 +126,30 @@ There is no fallback to a retired wire format or automatic journal migration.
    Inspect startup, launch lifecycle and unit uncertainty independently. A newer
    storage schema can refuse the old consumer; do not rewrite its profile to force
    it to proceed.
-4. Use the separately verified installer to stage the new release. For the
-   reissued 0.6.0 package over an earlier 0.6.0 installation, select both a
-   fresh `--install-dir` and a fresh `--bin-dir` for staging and activation.
-   The existing version directory is not replaced; after activation, explicitly
-   use the new absolute CLI path and switch the MCP registration as described
-   below. Keep the old installation and its receipts while they are needed.
-   Retain the reported installation ID and explicitly activate it after checking the chosen
-   home and receipt locations. `--action status` observes the completed staged
-   installation or an existing activation intent. `--action reconcile` observes
-   an existing activation intent and records a terminal state when established;
-   it does not resume installation or retry a switch. See
-   [installation](../README.md#download-and-install).
-   Open its UI or run a read-only `plan` to check observation of the chosen home.
+4. Follow the verification, staging, activation and status commands in the
+   [installation guide](../README.md#download-and-install) for the selected
+   release. Keep the old installation and its receipts while they are needed.
+   Use the installation ID returned by staging and check the chosen home and
+   receipt locations before activation. If the current launcher is unmanaged,
+   activation requires its observed absolute path in `--expected-current`. A
+   0.4.0 or unmanaged 0.5.0 installation in the same application directory needs
+   this option. Use the same explicit `--install-dir` and `--bin-dir` throughout
+   when choosing non-default directories.
 
-   Obtain the published 0.5.1 installer and independently verify it before
-   running the following commands.
+   For the reissued 0.6.0 package over an earlier 0.6.0 installation, choose
+   a fresh `--install-dir` and a fresh `--bin-dir`. The existing version directory
+   is not replaced. After activation, use the new absolute CLI path and switch
+   the MCP registration as described below.
 
-   ```sh
-   python3.14 -I /absolute/verified/codex-session-gc-installer-0.5.1.pyz --release v0.5.1 --action stage \
-     --gh /absolute/path/to/gh --uv /absolute/path/to/uv \
-     --python /absolute/path/to/python3.14
-   python3.14 -I /absolute/verified/codex-session-gc-installer-0.5.1.pyz --action activate --installation-id INSTALLATION_UUID \
-     --home /absolute/codex-home --receipt-dir /absolute/receipt-directory
-   python3.14 -I /absolute/verified/codex-session-gc-installer-0.5.1.pyz --action status --installation-id INSTALLATION_UUID
-   ```
-
-   The UUID in the latter commands is the ID returned by staging. If the current
-   launcher is not managed by this installer, activation requires the observed
-   `--expected-current /absolute/path/to/current/launcher` target. For a 0.4.0
-   or unmanaged 0.5.0 installation in the same application directory, add that
-   option to the activation command with the actual old launcher path. A completed
-   staged installation with no activation intent can be activated by its ID. For
-   an existing intent, inspect status and use the verified zipapp with `--action
-   reconcile --installation-id INSTALLATION_UUID` to record an observed terminal
-   state; an ambiguous switch remains unknown and is not retried. This does not
-   resume an incomplete installation. Use the same explicit `--install-dir` and
-   `--bin-dir` throughout if defaults are not appropriate. An installed consumer
-   that provides `update` can run the same arguments through that command; 0.4.0
-   does not provide it, so use the independently verified 0.5.1 installer.
+   `--action status` observes the completed staged installation or an existing
+   activation intent. A completed staged installation without an activation
+   intent can be activated by its ID. For an existing intent, inspect status and
+   use the verified installer with `--action reconcile` and that ID. Reconciliation
+   records an observed terminal state when established. An ambiguous switch remains
+   unknown. Reconciliation does not resume installation or retry a switch. An
+   installed consumer that provides `codex-session-gc update` accepts the same
+   installer arguments. Version 0.4.0 does not provide that command. Open the new
+   UI or run a read-only `plan` to check observation of the chosen home.
 5. Before replacing an MCP registration, confirm the old client has no outstanding
    cleanup calls and retain all unresolved UUIDs/receipts. Use the README registration
    command with the new Python/helper paths and the same chosen home/receipt roots;
@@ -180,6 +168,12 @@ older unresolved receipt. Record validation of an unchanged execution contract
 outside its raw profile. Any byte change requires preserving the named prior
 consumer and resolving its receipt dependencies explicitly; do not rewrite a
 saved profile to make it match.
+
+Version 7 binds the tagged age policy to the saved declaration and apply context.
+A null declaration cutoff means the exact-ID policy, whose per-unit ceiling must
+remain within the confirmed selection. Completed older receipts remain observable;
+unresolved older effects need their exact original consumer and are never retried
+by a newer consumer.
 
 ## Replace an existing 0.5.0 installation
 
@@ -206,9 +200,3 @@ reported by activation. The old launcher and existing client registrations are
 not switched by this operation. Retain the old installation and its receipt
 consumers while unresolved receipts depend on them; inspect those receipts using
 their original consumer as described above.
-
-Version 7 binds the tagged age policy to the saved declaration and apply context.
-A null declaration cutoff means the exact-ID policy, whose per-unit ceiling must
-remain within the confirmed selection. Completed older receipts remain observable;
-unresolved older effects need their exact original consumer and are never retried
-by a newer consumer.

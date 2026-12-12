@@ -1,5 +1,8 @@
 # Native helper build
 
+[Installation boundary](#installation-boundary) · [Validate a helper](#validate-a-changed-native-helper) ·
+[Build a release](#build-a-matched-python-release) · [Compatibility maintenance](../docs/compatibility.md#maintaining-compatibility-after-a-codex-change)
+
 The helper links a patched Codex ThreadStore as a separate executable. It does
 not replace the running Codex executable or install a background service. Its
 intended operation is bounded cleanup of a selected stopped MAIN thread and its
@@ -359,24 +362,27 @@ source is intended for maintainers changing or validating the native contract.
 A digest mismatch remains a refusal, even after a successful build.
 
 Run these commands from the source checkout after the candidate helper and exact
-bundled profile have been qualified and the package version is set to 0.7.0.
+bundled profile have been qualified. The commands derive the version from the
+checkout's `src/codex_session_gc/_version.py`.
 Synchronize the Python development environment and build the source distribution first. The
 commands below assume the already-qualified release helper has been retained at
 `/absolute/qualified/codex-session-gc-native` and the output directories are absent:
 
 ```sh
 set -eu
+GC_VERSION="$(PYTHONPATH=src python3 -c 'from codex_session_gc._version import __version__; print(__version__)')"
 uv sync --locked --group build --no-install-project --no-build --no-python-downloads
-test ! -e build/release-0.7.0
-mkdir -p build/release-0.7.0
-uv build --sdist --no-config --no-python-downloads --no-build-isolation --python .venv/bin/python --out-dir build/release-0.7.0
-uv build --wheel build/release-0.7.0/codex_session_gc-0.7.0.tar.gz --no-config --no-python-downloads --no-build-isolation --python .venv/bin/python --out-dir build/release-0.7.0
-PYTHONPATH=src .venv/bin/python -m tools.build_release --wheel build/release-0.7.0/codex_session_gc-0.7.0-py3-none-any.whl --helper /absolute/qualified/codex-session-gc-native --output build/release-0.7.0/codex-session-gc-0.7.0-linux-x86_64
-PYTHONPATH=src .venv/bin/python -m tools.ci_release --sdist build/release-0.7.0/codex_session_gc-0.7.0.tar.gz --wheel build/release-0.7.0/codex_session_gc-0.7.0-py3-none-any.whl --bundle build/release-0.7.0/codex-session-gc-0.7.0-linux-x86_64 --helper /absolute/qualified/codex-session-gc-native
-PYTHONPATH=src .venv/bin/python -m tools.build_installer --output "$PWD/build/release-0.7.0/codex-session-gc-installer-0.7.0.pyz"
+test ! -e "build/release-$GC_VERSION"
+mkdir -p build/release-$GC_VERSION
+uv build --sdist --no-config --no-python-downloads --no-build-isolation --python .venv/bin/python --out-dir build/release-$GC_VERSION
+uv build --wheel build/release-$GC_VERSION/codex_session_gc-$GC_VERSION.tar.gz --no-config --no-python-downloads --no-build-isolation --python .venv/bin/python --out-dir build/release-$GC_VERSION
+PYTHONPATH=src .venv/bin/python -m tools.build_release --wheel build/release-$GC_VERSION/codex_session_gc-$GC_VERSION-py3-none-any.whl --helper /absolute/qualified/codex-session-gc-native --output build/release-$GC_VERSION/codex-session-gc-$GC_VERSION-linux-x86_64
+PYTHONPATH=src .venv/bin/python -m tools.ci_release --sdist build/release-$GC_VERSION/codex_session_gc-$GC_VERSION.tar.gz --wheel build/release-$GC_VERSION/codex_session_gc-$GC_VERSION-py3-none-any.whl --bundle build/release-$GC_VERSION/codex-session-gc-$GC_VERSION-linux-x86_64 --helper /absolute/qualified/codex-session-gc-native
+PYTHONPATH=src .venv/bin/python -m tools.build_installer --output "$PWD/build/release-$GC_VERSION/codex-session-gc-installer-$GC_VERSION.pyz"
 ```
 
-The build group pins the existing Hatchling backend in `pyproject.toml`; its
+Keep `GC_VERSION` in the same shell for the archive commands below. The build
+group pins the existing Hatchling backend in `pyproject.toml`. Its
 transitive dependencies are fixed in `uv.lock`. Synchronizing without installing
 the project prepares that environment before either package build. The explicit
 `PYTHONPATH=src` supplies the current application modules to checkout tools.
@@ -404,9 +410,9 @@ shared archiver writes the v2 manifest before the payload and checks the archive
 against it; use the same archiver for local and CI releases:
 
 ```sh
-PYTHONPATH=src .venv/bin/python -m tools.build_release --archive build/release-0.7.0/codex-session-gc-0.7.0-linux-x86_64 --output build/release-0.7.0/codex-session-gc-0.7.0-linux-x86_64.tar.gz
-cd build/release-0.7.0
-sha256sum codex-session-gc-0.7.0-linux-x86_64.tar.gz codex_session_gc-0.7.0-py3-none-any.whl codex_session_gc-0.7.0.tar.gz codex-session-gc-installer-0.7.0.pyz > SHA256SUMS
+PYTHONPATH=src .venv/bin/python -m tools.build_release --archive build/release-$GC_VERSION/codex-session-gc-$GC_VERSION-linux-x86_64 --output build/release-$GC_VERSION/codex-session-gc-$GC_VERSION-linux-x86_64.tar.gz
+cd build/release-$GC_VERSION
+sha256sum codex-session-gc-$GC_VERSION-linux-x86_64.tar.gz codex_session_gc-$GC_VERSION-py3-none-any.whl codex_session_gc-$GC_VERSION.tar.gz codex-session-gc-installer-$GC_VERSION.pyz > SHA256SUMS
 ```
 
 Ship those four assets and `SHA256SUMS` together with the same version/tag.
