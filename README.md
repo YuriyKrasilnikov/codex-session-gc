@@ -2,81 +2,104 @@
 
 [![Codex](https://img.shields.io/endpoint?url=https%3A%2F%2FYuriyKrasilnikov.github.io%2Fcodex-session-gc%2Fcompatibility%2Fbadge.json)](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/)
 
-Find which projects use the most Codex session storage. Preview exactly which
-histories you could remove, see what needs to stay, and protect conversations
-with **Keep**. Clean up stopped local work while unrelated work continues.
-
-**[Review your first project](docs/getting-started.md)** ·
-[Install](#download-and-install) · [Versioned guides](docs/index.md) ·
-[Online guides](https://YuriyKrasilnikov.github.io/codex-session-gc/guides/) ·
-[Recover a lost result](docs/recovery.md) ·
-[Get help](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/SUPPORT.md) ·
-[Report a vulnerability privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new)
-
-## Compatibility
-
-Qualified on **Ubuntu 26.04 LTS x86_64 with glibc 2.43**. The badge shows the
-latest supported Codex CLI for the latest stable GC release. Check your exact
-build and Codex version in the [compatibility matrix](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/).
-[Compatibility conditions](docs/compatibility.md) explain what the checks cover
-and which cached metadata can remain after cleanup.
+Find which projects use the most space in your local Codex history.
+Preview a whole work group or remove selected agent histories while
+keeping the parent conversation. The preview shows **what you
+selected, what must stay and why**.
 
 ## Download and install
 
-[Verify the installer and activate a matched release](docs/install.md).
-You’ll need Python 3.14 or newer, `uv`, GitHub CLI and network access.
-Already installed? [Upgrade without losing recovery options](docs/recovery.md#upgrade-an-installed-release).
+One installer sets up the CLI, terminal interface, MCP server and matching
+native helper. You need Python 3.14+, `uv`, GitHub CLI and network access.
+Choose a [stable release](https://github.com/YuriyKrasilnikov/codex-session-gc/releases)
+and [verify the installer before running it](docs/install.md).
 
-## Diagnose compatibility
+### Compatibility
 
-[Check the local helper and databases](docs/getting-started.md#diagnose-compatibility)
-separately from the [selected support assessment](docs/compatibility.md#selecting-an-assessment).
+The badge shows the newest supported Codex CLI for the latest stable release.
+Check your exact versions in the [compatibility matrix](https://YuriyKrasilnikov.github.io/codex-session-gc/compatibility/).
+The tested platform is Ubuntu 26.04 LTS on x86_64 with glibc 2.43.
+After a Codex update, [check the new version](docs/compatibility.md#selecting-an-assessment)
+before cleaning up.
 
-## Inspect disk usage
+## Review your first project
 
-[Rank projects by stored bytes](docs/getting-started.md#inspect-disk-usage)
-or [investigate missing files](docs/cleanup.md#inspect-disk-usage).
+Try a preview without deleting anything. The terminal interface opens
+`CODEX_HOME` if set, otherwise `~/.codex`. Press **F1** for help.
 
-## Browse and select
+```sh
+codex-session-gc ui
+```
 
-[Open the terminal interface](docs/getting-started.md#browse-and-select)
-to review a selection without deleting it. [Protect a history](docs/cleanup.md#protect-a-history-with-keep)
-or [save a rule](docs/cleanup.md#saved-selection-rules) for later reviews.
+1. In **Project summary**, choose **Closed ordinary agent bytes** to rank
+   projects by the combined size of their closed agents’ histories.
+   Press **Enter** on a project to filter the list.
+2. In **Works**, press **Enter** to expand a group. Press **Space** on
+   one agent's row. Selecting the group can include multiple histories.
+3. Open **Review selection**. Check every selected ID, including those
+   hidden by filters. Make sure the parent conversation is unselected.
+4. Press **Esc**, then choose **Preview**. Read the candidates and retention
+   reasons. Leave confirmation empty and choose **Cancel / Back**.
 
-Press **F1** in the terminal interface for help with the current view.
-In the CLI, run `codex-session-gc explain` to list offline topics or
-`codex-session-gc explain keep` to understand a protection mark.
-MCP clients can ask `explain` about the same topics.
+Rankings use known bytes. A `+` in the terminal or `>=` in the CLI marks
+a lower bound.
+Even a complete total cannot predict how much space cleanup will free.
+[Read the storage report](docs/cleanup.md#inspect-disk-usage).
 
-## CLI preview and cleanup
+## What stays and why
 
-[Preview exact IDs](docs/getting-started.md#preview-with-the-cli).
-[CLI cleanup](docs/cleanup.md#cli-preview-and-cleanup) deletes without a second prompt.
+If a conversation needs an earlier history, the preview identifies the
+dependency and keeps that history.
+Press **k** on an important history to mark it [Keep](docs/cleanup.md#protect-a-history-with-keep).
+Manual selections and [saved rules](docs/cleanup.md#saved-selection-rules)
+respect that mark until you clear it with **u**.
 
-## MCP
+Stop the selected work and let metadata and history updates finish.
+A **closed** label alone cannot rule out an active writer. Unrelated work
+can continue. To delete in the terminal, review a fresh preview, type
+`DELETE` and choose **Execute DELETE**. Final checks can still
+narrow or refuse the request. [Review the procedure](docs/cleanup.md#browse-and-select).
 
-[Register the server](docs/mcp.md#register-the-installed-server) and
-[verify which version answers your client](docs/mcp.md#verify-the-actual-connection).
+## CLI and MCP
+
+List the top five projects by known size, then look up a retention code offline.
+
+```sh
+codex-session-gc catalogue summary --home "${CODEX_HOME:-$HOME/.codex}" --limit 5
+codex-session-gc explain required_by_retained_consumer
+```
+
+Use `plan` to [preview one agent](docs/getting-started.md#preview-with-the-cli).
+**CLI `apply` permanently deletes histories without a second prompt.**
+
+With MCP, start the server with `--read-only` to inspect histories, preview
+cleanup and ask `explain` about a retention code. Without that flag, clients
+can also change Keep marks, delete histories and append recovery evidence.
+Your client may send titles, paths and IDs to its model provider.
+[Connect and verify the server](docs/mcp.md).
 
 ## Results after interruption
 
-**Do not repeat deletion.** [Recover with the original receipt or operation ID](docs/recovery.md).
+**If a reply goes missing, do not repeat deletion.** Keep the original
+installation and receipt. Use the receipt path printed by the terminal or
+call `cleanup_status` in MCP with the original operation ID. A receipt can help
+verify the outcome. It cannot restore deleted histories.
+[Recover a result or upgrade safely](docs/recovery.md).
 
-## Metadata and AI clients
+## Help and development
 
-[Check what the client can share](docs/mcp.md#metadata-and-ai-clients) before connecting.
+Use the [packaged guides](docs/index.md) for this version and the
+[online guides](https://YuriyKrasilnikov.github.io/codex-session-gc/guides/) for current documentation.
+[Get help](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/SUPPORT.md)
+without posting session data. [Report vulnerabilities privately](https://github.com/YuriyKrasilnikov/codex-session-gc/security/advisories/new).
 
-## Source checkout
-
-[Run from source](docs/install.md#source-checkout) · [Build the native helper](native/README.md) ·
-[Contribute](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/CONTRIBUTING.md)
-
-## More information
-
-[Help and workflows](docs/index.md) · [Cleanup contract](docs/contract.md) ·
-[Architecture](docs/architecture.md) · [Releases](https://github.com/YuriyKrasilnikov/codex-session-gc/releases)
+All three interfaces share one [cleanup contract](docs/contract.md).
+To [run from source](docs/install.md#source-checkout), install the locked
+dependencies. Cleanup also needs a [matching native helper](native/README.md).
+See the [architecture](docs/architecture.md) for how the components fit
+together and the [contributor guide](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/CONTRIBUTING.md) for testing.
 
 ## License
 
-Licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) and `third_party` retain
-upstream attribution and dependency notices.
+Licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) and `third_party`
+retain upstream attribution and dependency notices.
