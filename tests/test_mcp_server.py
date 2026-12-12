@@ -209,6 +209,7 @@ def test_real_sdk_stdio_current_handshake_tools_and_preview(tmp_path: Path) -> N
             await _assert_storage_pages(session)
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
+                "explain",
                 "storage_overview",
                 "storage_objects",
                 "storage_diagnostics",
@@ -331,6 +332,7 @@ def test_read_only_sdk_exposes_observation_without_cleanup_operation_or_receipt(
             await _assert_storage_pages(session)
             tools = await session.list_tools()
             assert {tool.name for tool in tools.tools} == {
+                "explain",
                 "storage_overview",
                 "storage_objects",
                 "storage_diagnostics",
