@@ -9,6 +9,8 @@ import hashlib
 import io
 import json
 import py_compile
+import subprocess
+import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -18,6 +20,7 @@ import pytest
 from hatchling.builders.sdist import SdistBuilder
 from hatchling.builders.wheel import WheelBuilder
 
+from codex_session_gc import guidance
 from tests.test_release import _inputs, _run, _write_wheel
 from tools import build_release, ci_native, ci_release, source_map
 
@@ -235,6 +238,29 @@ def _installed(wheel: Path, destination: Path) -> None:
             path = destination / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(archive.read(name))
+
+
+def test_wheel_explains_a_lost_response_offline(tmp_path: Path) -> None:
+    """Run the real wheel payload away from the checkout without a home or helper."""
+    root = Path(__file__).resolve().parents[2]
+    wheel = Path(next(WheelBuilder(str(root)).build(directory=str(tmp_path))))
+    installed = tmp_path / "installed"
+    _installed(wheel, installed)
+    work = tmp_path / "empty"
+    work.mkdir()
+    result = subprocess.run(
+        [sys.executable, "-BPs", "-m", "codex_session_gc", "explain", "lost_response"],
+        env={"PYTHONPATH": str(installed), "PATH": ""},
+        cwd=work,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    _equal(result.stderr, "")
+    _equal(result.returncode, 0)
+    _equal(result.stdout, guidance.lookup("lost_response").render() + "\n")
+    _equal(list(work.iterdir()), [])
 
 
 @pytest.mark.parametrize("member", ["api.py", "resources/settings.json"])

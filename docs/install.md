@@ -28,7 +28,7 @@ trusted executables. Check sign-in privately with the default configuration.
 Keep the account details and command output private.
 
 ```sh
-GC_RELEASE=v0.9.0
+GC_RELEASE=v0.10.0
 GC_ASSEMBLY_COMMIT=FULL_40_CHARACTER_ASSEMBLY_COMMIT
 GH=/absolute/path/to/gh
 UV=/absolute/path/to/uv

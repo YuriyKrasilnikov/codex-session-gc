@@ -261,11 +261,18 @@ Follow the [qualification procedure](maintaining-compatibility.md) when an execu
 
 ## Release qualifications
 
-[0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
+[0.10.0](#0100-behavior) · [0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
 [0.6.0](#060-contract) · [0.5.2](#052-contract) · [0.5.0 and 0.5.1](#050-and-051-contract)
 
 These version-specific assessments preserve the scope and evidence for each release.
 For current installed-user checks, start with [compatibility observations](#read-only-compatibility-observations).
+
+## 0.10.0 behavior
+
+Offline help explains local diagnostics and published decisions without changing
+the selected assessment. GC 0.10.0 retains the [0.9.0 storage conditions](#090-behavior),
+wire 7 helper and bundled Codex CLI 0.177.1 assessment. Check the exact
+0.10.0 build in the [catalog](#selecting-an-assessment) for additional targets.
 
 ## 0.9.0 behavior
 

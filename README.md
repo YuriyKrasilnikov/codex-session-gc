@@ -43,6 +43,11 @@ or [investigate missing files](docs/cleanup.md#inspect-disk-usage).
 to review a selection without deleting it. [Protect a history](docs/cleanup.md#protect-a-history-with-keep)
 or [save a rule](docs/cleanup.md#saved-selection-rules) for later reviews.
 
+Press **F1** in the terminal interface for help with the current view.
+In the CLI, run `codex-session-gc explain` to list offline topics or
+`codex-session-gc explain keep` to understand a protection mark.
+MCP clients can ask `explain` about the same topics.
+
 ## CLI preview and cleanup
 
 [Preview exact IDs](docs/getting-started.md#preview-with-the-cli).
