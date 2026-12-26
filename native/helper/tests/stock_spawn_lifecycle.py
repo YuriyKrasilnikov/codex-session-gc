@@ -29,6 +29,8 @@ STOCK_SHA256_BY_VERSION = {
     '0.173.0': 'fd23df981d9e8453e0ce40dd40017ea0d171bc46d78e47dde3ce793ee31d9d63',
     '0.177.0': '42b62f90ba13d5ab88e4211b61af5b3bb0c7b2949fa2d5407f60953621c130b9',
     '0.177.1': '601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40',
+    '0.178.0': 'fd1a66f8a2b9da897fab5da8918ed8fa34c821e16ab15c1ecf3dc82dce89d3f4',
+    '0.180.0': '046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b',
 }
 MAX_TRACE = 16 * 1024 * 1024
 MAX_RPC_LINE = 4 * 1024 * 1024
@@ -405,6 +407,7 @@ def main() -> None:
     parser.add_argument('--wake', action='store_true', help='request V2 child durable sleep')
     parser.add_argument('--expect-native', choices=('confirmed', 'old-closed-refusal'), default='confirmed')
     parser.add_argument('--stock', type=Path, required=True)
+    parser.add_argument('--stock-version', choices=tuple(STOCK_SHA256_BY_VERSION))
     parser.add_argument('--stock-sha256', required=True, help='pinned SHA-256 of the stock executable')
     parser.add_argument('--fixture', type=Path, required=True)
     parser.add_argument('--native', type=Path, required=True)
@@ -417,6 +420,8 @@ def main() -> None:
     require(root.name.startswith('gc-root-closure-') and root.parent == Path('/tmp')
             and not any(root.iterdir()), 'root must be an empty task-owned probe directory')
     actual_stock_sha256 = digest(args.stock)
+    require(args.stock_version is None or STOCK_SHA256_BY_VERSION[args.stock_version] == actual_stock_sha256,
+            'requested stock version and pinned bytes disagree')
     require(qualified_stock_identity(args.stock, args.stock_sha256)
             and actual_stock_sha256 == args.stock_sha256
             and digest(args.fixture) == args.fixture_sha256
@@ -525,6 +530,10 @@ def main() -> None:
                 history_migration = db.execute(
                     'SELECT version,description,success,hex(checksum) FROM _sqlx_migrations ORDER BY version DESC LIMIT 1'
                 ).fetchone()
+            if versions[0] in ('0.178.0', '0.180.0'):
+                require(history_migration == (11, 'thread items revision', 1,
+                    '8F2255E6DEF60F62D25AB22149F032E89FDA0966B6C1E8BBBA77B58B56C388B266B5BD9FF89BE690A51BB5F906EB5B10'),
+                    'stock history migration identity differs')
             if versions[0] in ('0.177.0', '0.177.1'):
                 require(history_migration == (10, 'thread turn client id', 1,
                     '235F53959D17B0CBDDB2D91311DC64864C07DC9A71A2DA1350348DC0A8334FDDFA9788811843D1B5B421EB1FB967CEB7'),
@@ -738,7 +747,7 @@ def main() -> None:
                 require(not server_thread.is_alive(), 'loopback server did not terminate')
     if signal_state['interrupted']:
         raise KeyboardInterrupt('probe was interrupted')
-    print(json.dumps({'status': status, 'trace_sha256': digest(trace.path), 'model': 'scripted_loopback', 'stock_sha256': actual_stock_sha256, 'stock_version': versions[0], 'effective_features': effective_features, 'fixture_sha256': args.fixture_sha256, 'native_sha256': args.native_sha256, 'mode': args.mode, 'history_mode': args.history_mode, 'child_history_mode': expected_child_mode, 'history_migration': history_migration, 'turn_outcome': args.turn_outcome, 'scope': 'stock clean archive, guarded admission and direct native child-only apply'}))
+    print(json.dumps({'status': status, 'trace_sha256': digest(trace.path), 'model': 'scripted_loopback', 'stock_sha256': actual_stock_sha256, 'stock_version': versions[0], 'effective_features': effective_features, 'fixture_sha256': args.fixture_sha256, 'native_sha256': args.native_sha256, 'mode': args.mode, 'history_mode': args.history_mode, 'child_history_mode': observed_modes[child], 'history_migration': history_migration, 'turn_outcome': args.turn_outcome, 'scope': 'stock clean archive, guarded admission and direct native child-only apply'}))
 
 
 if __name__ == '__main__':

@@ -152,3 +152,99 @@ a catalogue-only change does not authorize a new deletion route. Keep native
 producer evidence attributed to its actual source/binary. Current module exports
 and CLI parser define available interfaces. Follow [the update procedure](maintaining-compatibility.md)
 for a Codex version change.
+
+## History observations
+
+`resources.history` is a library for explicitly selected work. Ordinary inventory
+and cleanup never start a scan. The caller authorizes each source separately.
+Supply `Metadata` for a single scoped experimental query or `Selection` for a
+specific regular file in a trusted directory. Withholding either input denies
+that read. Neither adapter discovers sources, broadens a query or falls back to
+another representation. Selection compares device, inode, size, mtime and ctime
+before and after reading. This detects changes without providing a snapshot.
+
+A project declaration records intent. A legacy `patch_apply_end` or paginated
+`item_completed` containing `FileChange` reports an attempt and patch outcome.
+The outer completion alone says nothing about success. Missing or conflicting
+status leaves the outcome unknown. Even a declined patch can leave changes.
+A `PathChange` records a separately observed effect from an isolated operation.
+Compare its generation, provider, turn, item and absolute path against every
+candidate. Compare the operation too. For a move, a deletion on the old path
+and a creation or overwrite on the new path are separate effects. One can
+succeed without the other. Preserve conflicting candidates separately and
+withhold corroboration when any conflict remains. No report establishes
+current identity, authorship of a file's entire contents or removal rights.
+
+Migration can rewrite a copied item's recorded thread ID to the destination.
+Keep it separate from the original actor. Legacy, paginated and metadata reads
+all require independently established turn owners. Omit ambiguous owners from
+the provider map. Their records remain unattributed. Metadata supplies
+nullable final counts, rename endpoints and sometimes an earlier command's
+working directory. Never use that directory to resolve a relative patch path.
+Within the same verified provider revision compare turn, original item, ordinal
+and both path spellings before joining sources. Repeated coordinates remain
+separate observations. A command outcome, generic tool invocation, missing
+record or zero net change proves no path effect.
+
+### Reading costs and coverage
+
+Plain and Zstd JSONL scans include unrelated lines through the last requested
+boundary. A complete scan requires all stored bytes and all decoded bytes.
+Separate budgets cover physical and decoded input, each line or metadata result,
+and page count. The Zstd decoder accepts concatenated frames with a maximum
+64 MiB window. Cancellation is cooperative between reads, decompression steps,
+lines and pages. The result includes read-ahead, the allowance at risk on a
+failed call, and the last fully processed line or page. Malformed input,
+truncation, unavailable sources, changed generations, unsupported extensions
+and exhausted limits stop the scan. A completed scan can still contain
+interrupted turns, incomplete patches or unavailable metadata.
+
+The authorized metadata transport must bound each UTF-8 result before buffering
+and supply its observed revision. Follow the same opaque cursor scope through
+empty pages until null. Repeated cursors stop traversal. Result sizes exclude
+server-side reads, transport framing and possible cache writes. Only projected
+fields leave the reader. It emits no log messages and stores no prompts, patch
+bodies, arguments, command output, tool responses or cursors.
+
+### Stock client observations
+
+In fresh Linux homes with an inert response provider, start a persisted thread
+in each history mode with experimental support, workspace writes and approval
+on request. Use one intercepted patch per turn. Record directory entries, sizes
+and content digests before and after each turn independently. Create a one-line
+file, move it while changing the line, add a second file then try to add a child
+under the moved regular file in the same patch, and finally update an absent
+file. Decline approval requests. Request metadata one record per page.
+
+In both versions, calls `create`, `rename` and `partial` appeared on lines 13,
+25 and 37 (paginated ordinals 12, 24 and 36). The first two completed. The third
+reported declined for a patch listing both paths. The second file existed and
+the child did not. The absent update had no patch completion. Replacing the
+child addition with deletion of an absent file left neither a second file nor
+a partial patch completion. The same reader decoded the retained event
+projections from both experiments, including manual Zstd repacks. The table
+covers the child addition case. Projection bytes exclude unrelated records.
+
+| Stock Codex | History | Full JSONL bytes | Projected bytes | Projected Zstd bytes | Metadata |
+| --- | --- | ---: | ---: | ---: | --- |
+| 0.180.0 | legacy | 65,553 | 4,614 | 877 | unsupported |
+| 0.180.0 | paginated | 68,257 | 5,119 | 968 | 2 pages, 922 compact result bytes |
+| 0.178.0 | legacy | 65,555 | 4,615 | 889 | unsupported |
+| 0.178.0 | paginated | 68,258 | 5,122 | 996 | 2 pages, 922 compact result bytes |
+
+Both paginated queries reported a gap and returned the rename then the creation,
+with net additions/removals 1/1 and 1/0. Earlier 0.178.0 trials with a restart
+also returned ten records from a plain archive. An edit, move and edit yielded
+two null count pairs followed by 1/1. Reverting another change left null pairs
+while adding an empty file gave 0/0. Repacking that archive from 112,017 to
+18,811 bytes left six turns unavailable to metadata. Loaded-thread lists
+remained empty around restarted queries. Unchanged rollout bytes do not exclude
+cache writes. These archive observations do not establish 0.180.0 archive
+service behavior.
+
+With 16 inert trailing turns both the 0.177.3 baseline and 0.178.0 returned
+an empty page with continuation. The older baseline lacked file edit extraction.
+Source comparison at 0.179.0 showed changes to prompt matching and summary
+handling. Live execution output can lose move destinations and remap item IDs.
+Hooks carry sensitive live inputs and responses and provide no historical
+coverage. These observations confer no compatibility qualification.

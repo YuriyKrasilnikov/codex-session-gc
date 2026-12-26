@@ -53,9 +53,6 @@ env:
   UV_ARCHIVE_SHA256: 2e2b37e9811e17675a9e70bed5e1a58fc8c0388be63d751d72cc735188c149ff
   PYTHON_VERSION: '3.14.7'
   PYTHONDONTWRITEBYTECODE: '1'
-  GC_STOCK_SHA256: 601d7a778446c76f8d1df3521d5a72b4a302fd758785f07d533e6ae185230b40
-  GC_STOCK_ARCHIVE_SHA256: 2663da2905ea08c02e1eeb7922233b566e2e3138f3a2e41c1c42590dd9444580
-  GC_STOCK_ARCHIVE_BYTES: '88691939'
 
 jobs:
   validate-candidate-dispatch:
@@ -69,7 +66,10 @@ jobs:
         run: |
           set -eu
           test "$GITHUB_REF" = refs/heads/main
+          [[ "$GITHUB_WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
           [[ "$GC_CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          printf 'Workflow revision %s, run %s attempt %s, candidate %s\n' "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$GC_CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   acquire-native:
     name: Acquire the declared native component
@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
-      - name: Acquire the pinned guard fixture for optional stock cases
+      - name: Acquire the pinned guard fixture for stock cases
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate' && inputs.fixture_asset_id != ''
         env:
           GC_ACQUIRE_TOKEN: ${{ github.token }}
@@ -329,9 +329,9 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GC_CANDIDATE_SHA"
           printf 'Candidate source: %s.\n' "$GC_CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"
           if [ -z "$GC_FIXTURE_ASSET_ID" ]; then
-            echo 'Stock lifecycle skipped: no fixture asset was supplied.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Stock lifecycle skipped. This native-only run cannot qualify stock.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'Stock lifecycle results are reported by the separate fixture-backed job.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Stock results require both fixture-backed jobs and all six receipts.' >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
@@ -361,26 +361,60 @@ jobs:
         run: |
           set -eu
           git init --bare "$GC_CI_ROOT/producer-source"
-          GIT_TERMINAL_PROMPT=0 git -C "$GC_CI_ROOT/producer-source" fetch --no-tags --depth=1 https://github.com/openai/codex.git \
-            ccf9be8cc458bd6b8336fe84d68d8893f2691a5e 68bee04c62461278e97c4b88a9b04770aaa8539b
-          git -C "$GC_CI_ROOT/producer-source" cat-file -e 'ccf9be8cc458bd6b8336fe84d68d8893f2691a5e^{commit}'
-          git -C "$GC_CI_ROOT/producer-source" cat-file -e '68bee04c62461278e97c4b88a9b04770aaa8539b^{commit}'
-          "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.compatibility \
-            --git "$(command -v git)" --repository "$GC_CI_ROOT/producer-source" \
-            --baseline ccf9be8cc458bd6b8336fe84d68d8893f2691a5e \
-            --target 68bee04c62461278e97c4b88a9b04770aaa8539b \
-            --boundaries "$GITHUB_WORKSPACE/tools/compatibility/current-boundaries.json" \
-            --profile-sha256 15397f1e32ff5630c872bb436b9bf3ec0edf53cb19150b2154c0e174a7bcf117 \
-            --native-inputs-sha256 756bb3bf415730e4f6e53c1d8c2869877b88210a1eed5db6fcc1d27167fe535b \
-            --helper-sha256 8f8cc413182bd9e3fd0f66a052493a496f2e816718474937caa670d8a27a0273 \
-            --workspace codex-rs/Cargo.toml \
-            --cargo-root codex-rs/state/Cargo.toml --cargo-root codex-rs/thread-store/Cargo.toml \
-            --cargo-root codex-rs/rollout/Cargo.toml --cargo-root codex-rs/protocol/Cargo.toml \
-            --cargo-root codex-rs/message-board/Cargo.toml --cargo-root codex-rs/core/Cargo.toml \
-            --max-cargo-nodes 12000 --max-cargo-edges 30000 --max-cargo-reads 12000 \
-            --max-cargo-bytes 268435456 --cargo-seconds 180 \
-            --max-objects 12000 --max-object-bytes 268435456 --object-seconds 180 \
-            > "$GC_CI_ROOT/compatibility-report.json"
+          versions=(0.177.3 0.178.0 0.179.0 0.180.0)
+          commits=(58a34cdec07973026e933ce8ee6d436df11d22b9 1009efd55b938f3e7c7e04d2ca19e4e54b2d389d def35dcf1e9d26e96d542cbe87d9db15d088cb6b cc8ab2ea5654c15673ca3095fee461c88429a0c3)
+          for index in "${!versions[@]}"; do
+            tag="refs/tags/rust-v${versions[index]}"
+            GIT_TERMINAL_PROMPT=0 git -C "$GC_CI_ROOT/producer-source" fetch --no-tags --depth=1 https://github.com/openai/codex.git "$tag:$tag"
+            test "$(git -C "$GC_CI_ROOT/producer-source" rev-parse "$tag^{commit}")" = "${commits[index]}"
+          done
+          python="$UV_PROJECT_ENVIRONMENT/bin/python"
+          "$python" - "$GC_CI_ROOT" "${commits[@]}" <<'PYCODE'
+          import hashlib, json, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          record = Path('compatibility/records/d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678.json')
+          raw = record.read_bytes()
+          baseline = json.loads(raw)
+          source = baseline['target']['source']
+          if hashlib.sha256(raw).hexdigest() != record.stem or source != {'commit': sys.argv[2], 'ref': 'refs/tags/rust-v0.177.3'}:
+              raise SystemExit('baseline record mismatch')
+          execution = baseline['execution']
+          bounds = json.loads(Path('tools/compatibility/boundaries-01773.json').read_bytes())
+          if (bounds['baseline_commit'], bounds['baseline_profile_sha256'], bounds['baseline_native_inputs_sha256']) != (source['commit'], execution['profile_sha256'], execution['native_inputs_sha256']):
+              raise SystemExit('execution baseline mismatch')
+          for commit in sys.argv[2:-1]:
+              bounds['baseline_commit'] = commit
+              (root / f'bounds-{commit}.json').write_text(json.dumps(bounds))
+          (root / 'execution.txt').write_text(' '.join(execution[k] for k in ('profile_sha256', 'native_inputs_sha256', 'helper_sha256')) + '\n')
+          PYCODE
+          read -r profile inputs helper < "$GC_CI_ROOT/execution.txt"
+          for pair in 01 12 23 03; do
+            left=${pair:0:1}
+            right=${pair:1:1}
+            report="$GC_CI_ROOT/compatibility-${versions[left]}-${versions[right]}.json"
+            "$python" -m tools.compatibility \
+              --git "$(command -v git)" --repository "$GC_CI_ROOT/producer-source" \
+              --baseline "${commits[left]}" --target "${commits[right]}" \
+              --boundaries "$GC_CI_ROOT/bounds-${commits[left]}.json" \
+              --profile-sha256 "$profile" --native-inputs-sha256 "$inputs" --helper-sha256 "$helper" \
+              --workspace codex-rs/Cargo.toml \
+              --cargo-root codex-rs/state/Cargo.toml --cargo-root codex-rs/thread-store/Cargo.toml \
+              --cargo-root codex-rs/rollout/Cargo.toml --cargo-root codex-rs/protocol/Cargo.toml \
+              --cargo-root codex-rs/message-board/Cargo.toml --cargo-root codex-rs/core/Cargo.toml \
+              --max-cargo-nodes 12000 --max-cargo-edges 30000 --max-cargo-reads 12000 \
+              --max-cargo-bytes 268435456 --cargo-seconds 180 \
+              --max-objects 12000 --max-object-bytes 268435456 --object-seconds 180 \
+              > "$report"
+            "$python" - "$report" "${commits[left]}" "${commits[right]}" <<'PYCODE'
+          import json, sys
+          with open(sys.argv[1]) as stream:
+              report = json.load(stream)
+          if (report['baseline']['commit'], report['target']['commit']) != tuple(sys.argv[2:]) or not report['changes'] or not report['changed_blobs_checked'] or not report.get('baseline_helper_sha256'):
+              raise SystemExit('incomplete source comparison')
+          print(sys.argv[2:], len(report['changes']), report['status'], report['gaps'])
+          PYCODE
+          done
           rm -rf -- "$GC_CI_ROOT/producer-source"
           echo 'Source comparison is an observation; gaps and unreviewed boundaries are not a compatibility PASS.' >> "$GITHUB_STEP_SUMMARY"
       - name: Retrieve the same-run native component
@@ -464,7 +498,7 @@ jobs:
         with:
           name: artifact-results-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            ${{ env.GC_CI_ROOT }}/compatibility-report.json
+            ${{ env.GC_CI_ROOT }}/compatibility-*.json
             ${{ env.GC_CI_ROOT }}/runtime.json
             ${{ env.GC_CI_ROOT }}/anchors.json
             ${{ env.GC_CI_ROOT }}/native-source.json
@@ -488,12 +522,29 @@ jobs:
 
   stock-lifecycle:
     name: Stock lifecycle
-    needs: acquire-native
+    needs: [validate-candidate-dispatch, acquire-native]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       inputs.mode == 'candidate' && inputs.fixture_asset_id != '' && needs.acquire-native.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '0.178.0'
+            archive_bytes: '91662200'
+            archive_sha256: 2581b2017d9767559eefa785f3f976024b2a3d370f5e85a5082960c6b50a1d5f
+            binary_sha256: fd1a66f8a2b9da897fab5da8918ed8fa34c821e16ab15c1ecf3dc82dce89d3f4
+          - version: '0.180.0'
+            archive_bytes: '94462980'
+            archive_sha256: f23628aea0d7a2f5c42e74dcd844cb3694fc950871a4eefcae456fb91889892d
+            binary_sha256: 046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b
+    env:
+      GC_STOCK_VERSION: ${{ matrix.version }}
+      GC_STOCK_ARCHIVE_BYTES: ${{ matrix.archive_bytes }}
+      GC_STOCK_ARCHIVE_SHA256: ${{ matrix.archive_sha256 }}
+      GC_STOCK_SHA256: ${{ matrix.binary_sha256 }}
     permissions:
       contents: read
     defaults:
@@ -530,6 +581,32 @@ jobs:
           set -eu
           uv python install --no-config "$PYTHON_VERSION"
           uv sync --locked --no-config --group build --no-install-project --no-build --no-python-downloads --python "$(uv python find --no-config "$PYTHON_VERSION")"
+      - name: Record and verify the stock runner and dispatch
+        env:
+          GC_CI_SOURCE_COMMIT: ${{ inputs.candidate_sha }}
+          GC_FIXTURE_ASSET_ID: ${{ inputs.fixture_asset_id }}
+          GC_GUARD_FIXTURE_BYTES: ${{ inputs.fixture_bytes }}
+          GC_GUARD_FIXTURE_SHA256: ${{ inputs.fixture_sha256 }}
+        run: |
+          set -eu
+          export GC_CI_UV_ACTUAL="$(uv --version)"
+          export GC_CI_IMAGE_OS="$ImageOS"
+          export GC_CI_IMAGE_VERSION="$ImageVersion"
+          "$UV_PROJECT_ENVIRONMENT/bin/python" -m tools.ci_runtime > "$GC_CI_ROOT/runtime.json"
+          "$UV_PROJECT_ENVIRONMENT/bin/python" - "$GC_CI_ROOT/runtime.json" <<'PYCODE'
+          import json, os, sys
+          from pathlib import Path
+          runtime = Path(sys.argv[1])
+          observed = json.loads(runtime.read_bytes())
+          observed['dispatch'] = {key: os.environ[key] for key in (
+              'GITHUB_WORKFLOW_REF', 'GITHUB_WORKFLOW_SHA', 'GITHUB_RUN_ID', 'GITHUB_RUN_ATTEMPT',
+              'GC_STOCK_VERSION', 'GC_STOCK_ARCHIVE_BYTES', 'GC_STOCK_ARCHIVE_SHA256', 'GC_STOCK_SHA256',
+              'GC_FIXTURE_ASSET_ID', 'GC_GUARD_FIXTURE_BYTES', 'GC_GUARD_FIXTURE_SHA256')}
+          runtime.write_text(json.dumps(observed, sort_keys=True) + '\n')
+          release = observed['os_release']
+          if (release['ID'], release['VERSION_ID'], observed['machine'], observed['libc']) != ('ubuntu', '26.04', 'x86_64', ['glibc', '2.43']):
+              raise SystemExit('unexpected stock runner ABI')
+          PYCODE
       - name: Retrieve the same-run native component
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -550,7 +627,7 @@ jobs:
           set -eu
           curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-redirs 5 --max-time 300 --max-filesize "$GC_STOCK_ARCHIVE_BYTES" \
             --output "$GC_CI_ROOT/stock.zst" \
-            https://github.com/openai/codex/releases/download/rust-v0.177.1/codex-x86_64-unknown-linux-musl.zst
+            https://github.com/openai/codex/releases/download/rust-v${GC_STOCK_VERSION}/codex-x86_64-unknown-linux-musl.zst
           test "$(wc -c < "$GC_CI_ROOT/stock.zst")" -eq "$GC_STOCK_ARCHIVE_BYTES"
           printf '%s  %s\n' "$GC_STOCK_ARCHIVE_SHA256" "$GC_CI_ROOT/stock.zst" | sha256sum --check --strict
           "$UV_PROJECT_ENVIRONMENT/bin/python" - "$GC_CI_ROOT/stock.zst" "$GC_CI_ROOT/stock" <<'PYCODE'
@@ -571,7 +648,7 @@ jobs:
           GC_GUARD_FIXTURE_SHA256: ${{ inputs.fixture_sha256 }}
         run: |
           set -eu
-          gc_native_sha="$(sha256sum "$GC_CI_ROOT/helper" | cut -d' ' -f1)"
+          gc_native_sha="$("$UV_PROJECT_ENVIRONMENT/bin/python" -c 'import json,sys; print(json.load(open(sys.argv[1]))["qualification"]["helper_sha256"])' "$GC_CI_ROOT/native-reuse.json")"
           gc_failed=0
           for gc_case in v1-legacy v2-legacy v2-paginated; do
             gc_mode="${gc_case%-*}"
@@ -580,12 +657,22 @@ jobs:
             trap 'rm -rf -- "$gc_root"' EXIT
             if "$UV_PROJECT_ENVIRONMENT/bin/python" native/helper/tests/stock_spawn_lifecycle.py \
               --root "$gc_root" --mode "$gc_mode" --history-mode "$gc_history" \
-              --stock "$GC_CI_ROOT/stock" --stock-sha256 "$GC_STOCK_SHA256" \
+              --stock "$GC_CI_ROOT/stock" --stock-version "$GC_STOCK_VERSION" --stock-sha256 "$GC_STOCK_SHA256" \
               --fixture "$GC_CI_ROOT/fixture" --fixture-sha256 "$GC_GUARD_FIXTURE_SHA256" \
-              --native "$GC_CI_ROOT/helper" --native-sha256 "$gc_native_sha" > "$GC_CI_ROOT/stock-$gc_case.json"; then
+              --native "$GC_CI_ROOT/helper" --native-sha256 "$gc_native_sha" > "$GC_CI_ROOT/stock-$gc_case.json" &&
+              "$UV_PROJECT_ENVIRONMENT/bin/python" - "$GC_CI_ROOT/stock-$gc_case.json" "$GC_STOCK_VERSION" "$gc_mode" "$gc_history" "$GC_STOCK_SHA256" "$gc_native_sha" "$GC_GUARD_FIXTURE_SHA256" <<'PYCODE'
+          import json, sys
+          with open(sys.argv[1], encoding='utf-8') as source:
+              receipt = json.load(source)
+          keys = ('stock_version', 'mode', 'history_mode', 'stock_sha256', 'native_sha256', 'fixture_sha256')
+          child = 'paginated' if sys.argv[3] == 'v1' else sys.argv[4]
+          if receipt.get('status') != 'observed' or receipt.get('child_history_mode') != child or [receipt.get(key) for key in keys] != sys.argv[2:]:
+              raise SystemExit('stock lifecycle receipt does not match the requested case')
+          PYCODE
+            then
               printf '%s: observed\n' "$gc_case" >> "$GITHUB_STEP_SUMMARY"
             else
-              rm -f -- "$GC_CI_ROOT/stock-$gc_case.json"
+              printf '{"status":"failed","stock_version":"%s","mode":"%s","history_mode":"%s"}\n' "$GC_STOCK_VERSION" "$gc_mode" "$gc_history" > "$GC_CI_ROOT/stock-$gc_case.json"
               printf '%s: failed\n' "$gc_case" >> "$GITHUB_STEP_SUMMARY"
               gc_failed=1
             fi
@@ -597,9 +684,10 @@ jobs:
         if: ${{ always() && env.GC_CI_ROOT != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: stock-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: stock-lifecycle-${{ matrix.version }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ env.GC_CI_ROOT }}/source-commit.txt
+            ${{ env.GC_CI_ROOT }}/runtime.json
             ${{ env.GC_CI_ROOT }}/native-reuse.json
             ${{ env.GC_CI_ROOT }}/stock-v1-legacy.json
             ${{ env.GC_CI_ROOT }}/stock-v2-legacy.json
