@@ -43,7 +43,8 @@ def serve(client: ResourceClient) -> None:
         version=__version__,
         instructions='Call resource_discover with {"data":{}} first. '
         "Pass each request as data. "
-        "Reuse the original key and fields when retrying registration.",
+        "Use the original request key for registration retries. For a lost cleanup reply, "
+        "check resource_status with the original operation_id.",
     )
     for name, action in ACTIONS.items():
         if name in allowed:

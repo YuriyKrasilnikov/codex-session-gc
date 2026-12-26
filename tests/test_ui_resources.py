@@ -286,7 +286,7 @@ def test_session_focus(client: ResourceClient) -> None:
             "register",
             {
                 "request_key": session,
-                "group": "same",
+                "group": session,
                 "task": "test",
                 "producer": "compile",
                 "purpose": "scratch",
@@ -300,7 +300,7 @@ def test_session_focus(client: ResourceClient) -> None:
         async with app.run_test(size=(70, 14)) as pilot:
             await app.workers.wait_for_complete()
             await pilot.press("slash")
-            app.screen.query_one(Input).value = "session=B"
+            app.screen.query_one(Input).value = "group=A session=B"
             for key in ("enter", "enter"):
                 await pilot.press(key)
                 await app.workers.wait_for_complete()

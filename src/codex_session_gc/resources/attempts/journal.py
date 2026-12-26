@@ -75,9 +75,13 @@ class Journal:
         context: AccessContext,
         intent: Intent,
         worker: Callable[[Connection, Target], Outcome],
+        *,
+        precheck: Callable[[Target], None] | None = None,
     ) -> Page:
         """Dispatch only from the original submission of a confirmed exact intent.
 
+        The optional read-only precheck runs outside registry transactions after
+        committing intent. An exception leaves this and later items unattempted.
         The trusted worker must check the filesystem binding, record verified effects
         and leave transaction ownership to the journal. Exceptions propagate.
         """
@@ -88,6 +92,10 @@ class Journal:
         key = intent.operation_id
         if created:
             for index, target in enumerate(intent.targets):
+                if precheck is not None:
+                    with self._registry.read() as db:
+                        _authorize_dispatch(db, context, target.version_id)
+                    precheck(target)
                 with self._registry.transaction() as db:
                     _authorize_dispatch(db, context, target.version_id)
                     reserved = reserve(db, key, index, target.version_id)

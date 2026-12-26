@@ -189,11 +189,13 @@ def test_manifest_restart(clients: Clients) -> None:
                     "resource_events",
                     "resource_scan",
                     "resource_query",
+                    "resource_plan",
+                    "resource_status",
                 },
             )
             _equal(
                 {t.name for t in tools if t.annotations and not t.annotations.read_only_hint},
-                set(),
+                {"resource_plan"},
             )
             _equal((await _call(session, "discover"))["decisions"], [])
             _equal(await _call(session, "lookup", **version), expected)
@@ -274,7 +276,7 @@ def test_input_and_session_isolation(clients: Clients) -> None:
 @pytest.mark.parametrize(
     ("right", "actions", "decisions"),
     [
-        ("observe", {"lookup", "events", "due", "scan", "query"}, set()),
+        ("observe", {"lookup", "events", "due", "scan", "query", "plan", "status"}, set()),
         ("register", {"register", "complete", "decide"}, {"annotate", "fact"}),
         (
             "protect",

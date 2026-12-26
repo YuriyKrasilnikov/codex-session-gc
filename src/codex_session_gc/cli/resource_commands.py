@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from codex_session_gc import sqlite_engine
 from codex_session_gc.cli import resource_ui
-from codex_session_gc.resources import query
+from codex_session_gc.resources import cleanup, maintenance, query
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.inventory import interface as inventory
 from codex_session_gc.resources.registry import MAX_REQUEST, Registry, RegistryError, authorize
@@ -38,6 +38,7 @@ class Action:
 
 
 _OBSERVE = (Right.OBSERVE,)
+_MANAGE = (Right.OBSERVE, Right.ADMINISTER)
 ACTIONS = {
     "scan": Action(
         "Observe up to 100 paths or a single directory with optional limit. "
@@ -52,6 +53,51 @@ ACTIONS = {
         read_only=True,
         requires=_OBSERVE,
         handler=query.request,
+    ),
+    "maintenance_usage": Action(
+        "Inspect registry storage cost. Optionally include one visible version_id.",
+        read_only=True,
+        requires=_MANAGE,
+        handler=maintenance.request,
+    ),
+    "maintenance_preview": Action(
+        "Review purpose metadata erasure for version_id under optional budget_bytes.",
+        read_only=True,
+        requires=_MANAGE,
+        handler=maintenance.request,
+    ),
+    "maintenance_apply": Action(
+        "Erase reviewed purpose metadata. Supply version_id, the same budget, confirmation "
+        "and decision erase_purpose. This leaves the files and protections in place.",
+        requires=_MANAGE,
+        handler=maintenance.request,
+        destructive=True,
+    ),
+    "plan": Action(
+        "Review group_id with optional read_budget_bytes or page plan_id with offset and limit. "
+        "Review all eligible items before confirming.",
+        requires=_OBSERVE,
+        handler=cleanup.request,
+    ),
+    "confirm": Action(
+        "Remove the reviewed eligible files of a finished job. Requires the operator's "
+        "stable output guarantee. Supply plan_id, digest, a unique operation_id and "
+        "confirm=true. After a lost reply use status with that operation_id.",
+        requires=(*_OBSERVE, Right.REMOVE, Right.FINISHED_OUTPUTS),
+        handler=cleanup.request,
+        destructive=True,
+    ),
+    "status": Action(
+        "Read saved outcomes by operation_id with optional offset and limit. No retries.",
+        read_only=True,
+        requires=_OBSERVE,
+        handler=cleanup.request,
+    ),
+    "reconcile": Action(
+        "Check one uncertain result under operator coordination. Supply operation_id, "
+        "index and version_id. Missing files do not establish successful removal.",
+        requires=(*_MANAGE, Right.FINISHED_OUTPUTS),
+        handler=cleanup.request,
     ),
     "discover": Action(
         "List granted rights, actions, decisions, fields and source quality.", read_only=True

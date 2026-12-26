@@ -282,13 +282,124 @@ Keep marks in the matched native helper.
 
 ## Finished build outputs
 
-Resource cleanup remains unavailable in the application. In a disposable Linux
-OverlayFS build, the job owner could safely remove one reviewed bytecode file
-under the conditions below. The report survived and a separate process kept
-appending to a sibling file. The owner needed control of the selected output
-and its namespace for the whole operation. Unrelated work could continue.
+A project can remove selected regular files from a completed job through
+`resources` or MCP. It needs a registry and an operator who controls the job
+until the final outcome, including after a disconnect. Review and removal
+work without a Codex home, session access or historical import.
 
-### When one output qualifies
+### Before granting removal
+
+Use a fresh job directory. Check the scheduler, the producer and all its
+descendants. Wait for them to finish and release handles, mappings and pending
+writes. Reserve the selected names, their aliases, directories and mounts
+against writes, moves and reuse through completion. Other jobs can keep
+writing unrelated files. If an independent writer can interfere, withhold
+`finished_outputs`. A grant records the operator's decision. It cannot stop
+another process or verify that a job has ended.
+
+Use the same registry for all participants. Configure every service location
+at initialization, including session files and image databases. Only grant
+`finished_outputs` for controlled roots. The effective user must own the
+root, each directory below it and the file. Directories must have mode 0700.
+Each output must have a single link on the same Linux mount as its root.
+The executor admits OverlayFS and ext4 for qualified installations. Run the
+finished-output and resource cleanup trials on disposable storage on the
+actual target mount before granting access. The local OverlayFS trials below
+do not establish behavior on other mounts. Other filesystems, including 9p,
+remain unavailable for removal.
+
+### Review and confirm
+
+Start with a completed registration group. See [project registration](getting-started.md)
+for setup and the meaning of `GC` and `DB`. Record Keep, active uses and
+dependencies first. Keep the final report outside the group or protect it.
+All eligible members in the plan are included, even without a candidate flag.
+An operator can use a separate actor for this job after checking the conditions
+above. Grant replacement invalidates that actor's existing plans.
+
+```sh
+"$GC" resources grant --registry "$DB" --actor cleaner --project atlas \
+  --root /work/atlas/out --right observe --right remove --right finished_outputs
+echo '{"group_id":"GROUP_ID"}' | "$GC" resources plan --registry "$DB" --actor cleaner
+```
+
+Replace placeholders with returned values. With `observe` alone a plan can
+describe the group but cannot select files for removal. A new plan writes a
+durable snapshot. Review every page of that same snapshot, passing the
+returned `plan_id` and `next_offset` as `offset` until it is null. Pages
+contain up to 100 entries. Check the names, versions, reasons, eligible count,
+links and allocation. A fresh plan or a narrower registration group lets you
+change the selection before confirmation.
+
+```sh
+echo '{"plan_id":"PLAN_ID","offset":100}' | "$GC" resources plan --registry "$DB" --actor cleaner
+```
+
+Each plan allows up to 1,024 accepted registrations, including repeated
+declarations. Split larger jobs into completed groups. The default content
+read budget per pass is 64 MiB, enough for four full registration chunks of
+256 outputs averaging 64 KiB. To review larger logs, supply an explicit
+`read_budget_bytes` with `group_id` in a new plan. Choose an integer from
+zero through 9,223,372,036,854,775,807. Candidates reserve their observed
+logical size in path order. Unknown sizes and files exceeding the remaining
+budget stay out of the selection. Smaller subsequent candidates can still fit.
+Sparse files count at their logical size.
+
+The worker reads eligible contents in chunks of up to 64 KiB outside registry
+transactions. It retains fingerprints and metadata without storing file
+contents. Confirmation can read up to the same budget again for comparison.
+Choose the budget for available I/O time. These are byte limits, with no
+wall-clock guarantee for reads, lock waits or filesystem sync. Plans and
+receipts consume registry space until separately retired.
+
+Save a fresh `operation_id` before sending a confirmation. Use the same actor,
+plan ID and digest. This authorizes one removal per eligible version across
+**all pages** of the frozen plan.
+
+```sh
+echo '{"plan_id":"PLAN_ID","digest":"DIGEST","operation_id":"atlas-build-41","confirm":true}' |
+  "$GC" resources confirm --registry "$DB" --actor cleaner
+```
+
+The registry records intent before dispatch. Each item has its own reservation
+and write transaction. The worker checks authority, current protections and
+their revision, service exclusions, each parent, file identity and version
+before unlinking one name relative to the verified directory. New protections
+or a changed binding can only reduce the selection. A confirmed removal blocks
+later use of that generation. The receipt reports the name count, remaining
+links and prior allocation in 512-byte blocks. Recovered bytes are unknown.
+
+### Recover a lost result
+
+```sh
+echo '{"operation_id":"atlas-build-41"}' | "$GC" resources status --registry "$DB" --actor cleaner
+```
+
+Page through status using `offset` and `limit`. A partial result can include
+uncertain and unattempted items. Cancellation or a lost connection cannot
+establish whether an effect occurred. Repeating the identical confirmation
+returns the existing attempt without dispatching it again. Uncertainty stops
+further dispatch and blocks that version even under a new ID. Preserve the
+job's exclusion while investigating.
+
+An operator with `observe`, `administer` and `finished_outputs` can check an
+uncertain item using the returned zero-based index and version.
+
+```sh
+echo '{"operation_id":"atlas-build-41","index":0,"version_id":"VERSION_ID"}' |
+  "$GC" resources reconcile --registry "$DB" --actor recovery
+```
+
+Reconciliation can record a refusal only when the original binding and
+version remain present under the no-reuse guarantee. Absence or replacement
+leaves the outcome unresolved. Status and reconciliation never unlink files.
+For MCP, call `resource_plan`, `resource_confirm`, `resource_status` and
+`resource_reconcile` with the same JSON object under `data`.
+
+### How the single-output trials established the boundary
+
+The original disposable trials used a lock file to order participants.
+The application uses registry write transactions for that role.
 
 1. Start with the resource owner's operation. If it can delete a specified
    generation, verify that the owner checks the authorized scope and generation
@@ -374,8 +485,7 @@ authorized roots. A plan grants no removal permission.
 
 ## Registry maintenance
 
-Through the registry maintenance API, an operator with both `observe` and
-`administer` can review and erase a
+An operator with both `observe` and `administer` can review and erase a
 project's purpose descriptions for one visible version. This operation
 does not touch project files or sessions.
 
