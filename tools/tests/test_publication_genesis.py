@@ -167,6 +167,7 @@ def test_predeploy_reuses_exact_prepare_genesis_after_own_deployment_appears(
     monkeypatch.setattr(publication, "discover_catalog_attempt", no_visible)
     monkeypatch.setattr(publication, "observe_genesis", genesis)
     monkeypatch.setattr(publication, "discover_release", latest)
+    monkeypatch.setattr(publication, "resolve_released_version", latest)
 
     async def run() -> None:
         prepared = await publication._observe(

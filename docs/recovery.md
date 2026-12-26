@@ -269,3 +269,55 @@ reported by activation. The old launcher and existing client registrations are
 not switched by this operation. Retain the old installation and its receipt
 consumers while unresolved receipts depend on them; inspect those receipts using
 their original consumer as described above.
+
+## Project resource attempts
+
+Keep the operation ID when a cleanup reply is lost. Read status under a
+current project grant. Never resubmit to find out what happened. Status uses
+the original item order and version IDs, even when a name has been reused.
+Each page contains at most 100 entries and reflects one read transaction.
+A later page can include newer evidence. An unavailable ID gives no evidence
+of success or failure.
+
+The journal binds an ID to the project, actor, grant revision, executor,
+action, reviewed membership and revision, and ordered candidate versions.
+Each candidate binds the exact name, ancestor identities, version and
+decision revision. The only permitted effect is unlinking that single name.
+The caller must establish project confirmation independently. Equality of
+a digest proves neither permission nor confirmation. Identical authorized
+submissions return status without resuming work. Changed bindings conflict.
+
+1. Check every name against its registered version and commit the entire
+   intent before dispatch. A failure here requests no action. Every item
+   starts as `unattempted`.
+2. Order dispatches by version in the shared registry. Commit a reservation
+   as `uncertain` before requesting an effect. Other IDs cannot dispatch a
+   reserved or confirmed version. Record a blocked competitor as `refused`.
+   The same transaction reserves that version against new uses in the
+   registry. This reservation survives a worker rollback or lost reply.
+3. Under the registry write transaction, recheck current authority,
+   reservation, protections and exact filesystem identity before any effect.
+   A trusted executor can report `refused` with evidence that it took no
+   action or `confirmed` with a receipt for that version and effect.
+   A lost receipt, interrupted transaction or ambiguous result leaves the
+   reservation uncertain. Stop at uncertainty. Later items remain untouched.
+4. A mixture of confirmed and other items is `partial`. Otherwise uncertainty
+   takes precedence over refusal. Check each item before deciding what remains.
+   For example, after the second request loses its reply, a three-item
+   attempt can report confirmed, uncertain and unattempted respectively.
+
+Reconciliation requires administrative authority and independent attributable
+evidence for the exact operation, ordinal and version. Append the decision
+and retain the original evidence. Only proof that no action occurred can
+release an uncertain reservation for another attempt. Confirmation marks
+the original version removed in the same transaction as the receipt,
+including when the original worker transaction rolled back.
+Absence of a path or receipt alone proves nothing. Neither status nor
+reconciliation calls the executor. An interrupted attempt never resumes automatically.
+
+Preserve the operation binding, ordered target identities, dispatch states,
+reservations, receipts and reconciliation attribution through compaction,
+descriptive erasure and migration. Keep the registry and journal together.
+An incompatible writer must refuse changes. Do not roll back to a database
+copy that predates an effect. A restored stale copy cannot prove which
+requests reached the filesystem.
