@@ -17,6 +17,7 @@ import pytest
 
 from codex_session_gc.artifacts import ArtifactIdentity, SourceIdentity
 from codex_session_gc.compatibility.catalog import Catalog, parse_catalog
+from codex_session_gc.compatibility.discovery import CatalogLimits
 from codex_session_gc.installation import provenance
 from codex_session_gc.installation.discovery import Release
 from tests.test_compatibility_catalog import _fixture
@@ -356,6 +357,8 @@ def test_prepare_finalize_predeploy_rechecks_site(
             publication_run_id=publication_run_id,
             publication_run_attempt=publication_run_attempt,
             genesis=False,
+            previous=None,
+            overlap=[],
         )
         source_dir = root / "compatibility"
         source_dir.mkdir(exist_ok=True)
@@ -404,12 +407,22 @@ def test_prepare_finalize_predeploy_rechecks_site(
 
     async def fake_observe(
         *_args: object, **_kwargs: object
-    ) -> tuple[None, None, None, None, dict[str, object], None, None, None]:
-        return None, None, None, None, observations, None, None, None
+    ) -> tuple[None, None, None, None, dict[str, object], CatalogLimits, None, None]:
+        return (
+            None,
+            None,
+            None,
+            None,
+            observations,
+            CatalogLimits(asyncio.get_running_loop().time() + 30),
+            None,
+            None,
+        )
 
     monkeypatch.setattr(publication, "_prepare", fake_prepare)
     monkeypatch.setattr(publication, "_check_checkout", fake_check)
     monkeypatch.setattr(publication, "_observe", fake_observe)
+    monkeypatch.setattr(publication, "_current_source", fake_check)
     monkeypatch.setattr(publication, "verify_catalog_artifact", fake_catalog_verify)
     stage = tmp_path / "stage"
     site = tmp_path / "site"
