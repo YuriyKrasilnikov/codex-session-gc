@@ -1,0 +1,19 @@
+# [Summarize the effect a future maintainer needs to understand]
+#
+# [What went wrong or became necessary, under which conditions, and why?]
+# [How does this change address the cause? What remains compatible?]
+# [Which observation distinguishes the new behavior from a plausible failure?]
+#
+# Use this for one coherent change when the project has no suitable format.
+# Write the message in the project's format above these prompts. Remove the
+# prompts and example before use. Check the actual staged content and final
+# message together so the explanation covers only what is being delivered.
+#
+# Example
+#
+# Distinguish a configured check from a recorded run
+#
+# A disconnected handler still had a definition, so the viewer reported
+# execution even when no event reached it. The viewer now matches the
+# event and handler version before showing Observed. Existing definitions
+# remain readable. A disabled check with a definition shows Found.
