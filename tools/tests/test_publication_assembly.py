@@ -200,9 +200,14 @@ def _acquisition(
 ) -> None:
     name = "matched-artifacts-123-1"
 
-    async def owned(command: list[str], *, cwd: Path, **_kwargs: object) -> bytes:
+    async def owned(
+        command: list[str], *, cwd: Path, environment: dict[str, str], limits: object
+    ) -> bytes:
+        assert limits is not None
         calls.append(command[1])
         if command[1] == "api":
+            assert environment["HOME"] == str(cwd)
+            (cwd / "cli-state").touch()
             if scenario == "expired":
                 return listing(name, age=3)
             if len(calls) == 1:
@@ -347,3 +352,23 @@ def test_preparation_requires_exact_staged_evidence(
         with pytest.raises(provenance.ProvenanceRefusalError):
             publication.main()
     assert not stage.exists()
+
+
+def test_download_preserves_unexpected_contents(tmp_path: Path) -> None:
+    """Reject a populated archive destination without clearing existing files."""
+    marker = tmp_path / "existing"
+    marker.write_bytes(b"keep")
+
+    async def download() -> None:
+        await publication_assembly.download_assembly_artifact(
+            await _observe("success"),
+            tmp_path,
+            version="0.4.2",
+            trusted_gh=tmp_path / "gh",
+            token=tmp_path.name,
+            limits=CatalogLimits(asyncio.get_running_loop().time() + 10),
+        )
+
+    with pytest.raises(AssemblyRunError, match="acquisition input"):
+        asyncio.run(download())
+    assert marker.read_bytes() == b"keep"

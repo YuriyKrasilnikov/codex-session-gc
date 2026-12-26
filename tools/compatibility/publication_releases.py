@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+import tempfile
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from codex_session_gc.artifacts import SourceIdentity
@@ -32,8 +34,6 @@ from tools.compatibility.publication_visibility import (
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from codex_session_gc.installation.download import Transport
     from tools.compatibility.publication_views import ProvenAssembly
 
@@ -122,13 +122,17 @@ async def verify_staged_assembly(  # noqa: PLR0913
     )
     remaining = (run.evidence_deadline - datetime.now(UTC)).total_seconds()
     limits = CatalogLimits(min(limits.deadline, asyncio.get_running_loop().time() + remaining))
-    observed = await await_artifact(
-        ArtifactRequest(run.run_id, run.artifact_name, run.source_commit),
-        trusted_gh,
-        archive_dir,
-        _environment(archive_dir, token),
-        limits,
-    )
+    # GitHub CLI can write state on a metadata query. The archive download
+    # requires an empty destination even after repeated lookups.
+    with tempfile.TemporaryDirectory(dir=archive_dir.parent) as directory:
+        lookup = Path(directory)
+        observed = await await_artifact(
+            ArtifactRequest(run.run_id, run.artifact_name, run.source_commit),
+            trusted_gh,
+            lookup,
+            _environment(lookup, token),
+            limits,
+        )
     observed = ArtifactObservation(
         observed.artifact_id, min(observed.expires_at, run.evidence_deadline)
     )
