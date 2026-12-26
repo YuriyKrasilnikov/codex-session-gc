@@ -351,3 +351,23 @@ the open reader still saw the bytes, zero links and positive allocated blocks
 (`st_blocks`). Count removed names separately from storage reclaimed. These
 observations establish neither when free space increases nor equivalent
 behavior on another filesystem.
+
+## Reviewing project files
+
+The inventory library can observe an explicit manifest without a Codex home
+or history scan. A directory request examines a bounded number of direct
+entries. Service locations and unresolved aliases are withheld. A coverage
+gap can mean an inaccessible directory, an unverified link or an incomplete
+listing. Only a confirmed absence establishes that a name was missing.
+
+Two verified hard links count once in unique totals. Logical length and
+allocated blocks describe different measurements. Unknown measurements are
+reported separately from zero. A surviving link, an open file or shared
+storage can prevent space recovery. Multiple links remain ineligible for
+removal. Loss of history may leave the origin unknown.
+
+A review freezes the names, versions and overlapping reasons for retention.
+A replacement at the same name needs a fresh review. If access to any
+registered version changes, request a new review before reading further
+pages or totals. Unregistered files remain available for observation within
+authorized roots. A plan grants no removal permission.

@@ -137,6 +137,11 @@ class AccessPolicy:
         self._pages: dict[str, _Page] = {}
         self._references: dict[str, _Reference] = {}
 
+    @property
+    def service_roots(self) -> tuple[Path, ...]:
+        """Return all locations excluded by the trusted launch configuration."""
+        return self._service_roots
+
     def authorize(
         self,
         context: AccessContext | None,
