@@ -55,6 +55,7 @@ class _Transport:
                 "run_id": number,
                 "head_sha": str(number) * 40,
                 "name": "Publish compatibility",
+                "completed_at": "2026-12-10T01:00:00Z",
                 "status": "completed",
                 "conclusion": "skipped" if self.invalid_job else "success",
             }

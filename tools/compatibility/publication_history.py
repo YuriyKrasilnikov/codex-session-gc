@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, NoReturn, TypeGuard
 
 from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES
@@ -42,6 +43,7 @@ class SuccessfulPublication:
     run_attempt: int
     source_commit: str
     catalog: Catalog
+    completed: datetime
 
 
 def _fail(message: str) -> NoReturn:
@@ -102,17 +104,27 @@ async def _event_success(
         _fail("Publisher job is absent or ambiguous.")
     job = matches[0]
     if (
-        job.get("run_id") != run_id
+        not _positive(job.get("run_id"))
+        or job.get("run_id") != run_id
+        or (
+            "run_attempt" in job
+            and (not _positive(job["run_attempt"]) or job["run_attempt"] != attempt)
+        )
         or job.get("head_sha") != source
         or not _positive(job.get("id"))
         or job.get("status") != "completed"
         or job.get("conclusion") != "success"
     ):
         _fail("Publisher job did not complete successfully for this source.")
+    completed = job.get("completed_at")
+    if not isinstance(completed, str) or datetime.fromisoformat(completed).tzinfo is None:
+        _fail("Publisher job completion time is unavailable.")
     raw = await fetch_channel_bytes(
         transport, f"{RAW_BASE}/{source}/compatibility/catalog.json", MANIFEST_MAX_BYTES, limits
     )
-    return SuccessfulPublication(run_id, attempt, source, parse_catalog(raw))
+    return SuccessfulPublication(
+        run_id, attempt, source, parse_catalog(raw), datetime.fromisoformat(completed)
+    )
 
 
 async def latest_success(
@@ -127,6 +139,8 @@ async def latest_success(
         return dispatch
     if dispatch is None:
         return push
-    older, newer = sorted((push, dispatch), key=lambda item: item.catalog.revision)
+    older, newer = sorted(
+        (push, dispatch), key=lambda item: (item.catalog.revision, item.completed, item.run_id)
+    )
     validate_observed_transition(older.catalog, newer.catalog)
     return newer
