@@ -1,0 +1,415 @@
+{
+  "format": "codex-session-gc-compatibility-boundaries-v1",
+  "baseline_commit": "58a34cdec07973026e933ce8ee6d436df11d22b9",
+  "baseline_profile_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b",
+  "baseline_native_inputs_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde",
+  "boundaries": [
+    {
+      "name": "state-schema",
+      "paths": [
+        "codex-rs/state/migrations/0062_threads_attached_parent.sql",
+        "codex-rs/state/src/runtime/threads.rs",
+        "codex-rs/state/migrations/0063_session_model_ids.sql",
+        "codex-rs/state/migrations/0064_thread_listing_indexes.sql",
+        "codex-rs/state/src/runtime/model_ids.rs",
+        "codex-rs/core/src/session/model_ids.rs",
+        "codex-rs/state/src/migrations.rs",
+        "codex-rs/state/src/lib.rs"
+      ],
+      "witnesses": [
+        "native-contract:schema59",
+        "native-contract:schema61",
+        "native-contract:schema62",
+        "native-contract:migration-checksum",
+        "native-contract:migration-success",
+        "native-contract:unexpected-table",
+        "session-model-ids:all12"
+      ]
+    },
+    {
+      "name": "attachment-publication",
+      "paths": [
+        "codex-rs/protocol/src/protocol.rs",
+        "codex-rs/rollout/src/recorder.rs",
+        "codex-rs/state/src/extract.rs",
+        "codex-rs/state/src/runtime/threads.rs",
+        "codex-rs/rollout/src/rollout_reference_index.rs",
+        "codex-rs/thread-store/src/local/live_writer.rs"
+      ],
+      "witnesses": [
+        "attached-retention:all13",
+        "required:stock-producer-writer-and-publication-observation"
+      ]
+    },
+    {
+      "name": "writer-ownership",
+      "paths": [
+        "codex-rs/rollout/src/writer_lock.rs",
+        "codex-rs/rollout/src/maintenance.rs",
+        "codex-rs/thread-store/src/local/live_writer.rs",
+        "codex-rs/thread-store/src/local/archive_thread.rs",
+        "codex-rs/thread-store/src/local/unarchive_thread.rs",
+        "codex-rs/thread-store/src/local/revert_thread.rs"
+      ],
+      "witnesses": [
+        "native-contract:busy-root",
+        "native-contract:busy-child",
+        "native-contract:busy-sibling",
+        "native-contract:maintenance-busy",
+        "required:stock-producer-writer-and-publication-observation"
+      ]
+    },
+    {
+      "name": "physical-lineage",
+      "paths": [
+        "codex-rs/thread-store/src/local/rollout_lineage.rs",
+        "codex-rs/thread-store/src/local/unarchive_thread.rs",
+        "codex-rs/thread-store/src/local/thread_history.rs",
+        "codex-rs/rollout/src/metadata.rs",
+        "codex-rs/thread-store/src/local/paginated_fork.rs",
+        "codex-rs/thread-store/src/local/rollout_migration.rs",
+        "codex-rs/thread-store/src/local/rollout_migration/startup.rs",
+        "codex-rs/cli/src/migrate_rollouts.rs",
+        "codex-rs/thread-store/src/local/rollout_migration/rollback.rs",
+        "codex-rs/thread-store/src/local/rollout_migration/rollback_plan.rs",
+        "codex-rs/thread-store/src/local/rollout_migration/rollback_replay.rs",
+        "codex-rs/thread-store/src/local/thread_history_materialization.rs",
+        "codex-rs/thread-store/src/local/delete_thread.rs"
+      ],
+      "witnesses": [
+        "physical-storage:actual-reverted",
+        "physical-storage:retained-independent-paginated-fork",
+        "physical-storage:retained-original-provider",
+        "physical-storage:history-effect-overrun",
+        "guardian-retention:all20",
+        "direct-closed-work:retained-provider",
+        "required:realtime-rollback-fork-and-retained-provider"
+      ]
+    },
+    {
+      "name": "companion-sql",
+      "paths": [
+        "codex-rs/state/src/runtime/thread_attachments.rs",
+        "codex-rs/message-board/src/local/pool.rs",
+        "codex-rs/message-board/src/local.rs",
+        "codex-rs/message-board/src/local/queries.rs",
+        "codex-rs/thread-store/src/local/thread_history.rs",
+        "codex-rs/message-board/src/local/lifecycle.rs",
+        "codex-rs/message-board/src/local/setup.rs",
+        "codex-rs/state/thread_history_migrations/0009_realtime_observation_indexes.sql",
+        "codex-rs/message-board/src/local/options.rs",
+        "codex-rs/agent-message-board-host/src/lib.rs",
+        "codex-rs/ext/guardian-v3/src/actor.rs",
+        "codex-rs/ext/guardian-v3/src/host.rs",
+        "codex-rs/ext/guardian-v3/src/housekeeper.rs",
+        "codex-rs/ext/guardian-v3/src/housekeeper_sampler.rs",
+        "codex-rs/ext/guardian-v3/src/lib.rs",
+        "codex-rs/state/thread_history_migrations/0010_thread_turn_client_id.sql",
+        "codex-rs/state/src/runtime/logs.rs",
+        "codex-rs/state/src/runtime/memories.rs"
+      ],
+      "witnesses": [
+        "native-contract:board-root",
+        "native-contract:board-late-template",
+        "native-contract:board-missing-template-bound",
+        "native-contract:board-wrong-template-bound",
+        "native-contract:board-extra-trigger",
+        "native-contract:sqlite-busy",
+        "physical-storage:history-effect-overrun",
+        "required:ordinary-and-guardian-board-storage-and-retention"
+      ]
+    },
+    {
+      "name": "local-filesystem",
+      "paths": [
+        "codex-rs/state/src/sqlite.rs",
+        "codex-rs/file-system/src/nfs.rs",
+        "codex-rs/state/src/sqlite/nfs.rs",
+        "codex-rs/state/src/nfs_migration.rs",
+        "codex-rs/state/src/nfs_migration/replacement.rs",
+        "codex-rs/cli/src/migrate_nfs_db.rs",
+        "codex-rs/state/src/sqlite/connection.rs"
+      ],
+      "witnesses": [
+        "native-contract:sqlite-busy"
+      ]
+    },
+    {
+      "name": "selected-metadata-publication",
+      "paths": [
+        "codex-rs/app-server/src/request_processors/thread_processor.rs",
+        "codex-rs/thread-store/src/local/update_thread_metadata.rs",
+        "codex-rs/state/src/runtime/threads.rs"
+      ],
+      "witnesses": [
+        "required:completed-selected-metadata-and-history-reference-publication"
+      ]
+    },
+    {
+      "name": "public-persistent-admission",
+      "paths": [
+        "codex-rs/exec/src/cli.rs",
+        "codex-rs/exec/src/lib.rs",
+        "codex-rs/app-server-protocol/src/protocol/v2/thread.rs",
+        "codex-rs/app-server/src/request_processors/thread_processor.rs",
+        "codex-rs/app-server/src/request_processors/thread_lifecycle.rs",
+        "codex-rs/core/src/config/mod.rs",
+        "codex-rs/config/src/config_toml.rs",
+        "codex-rs/features/src/lib.rs"
+      ],
+      "witnesses": [
+        "required:public-persistent-admission-source-and-runtime"
+      ]
+    },
+    {
+      "name": "persistence-admission-fresh-resume",
+      "paths": [
+        "codex-rs/core/src/thread_manager.rs",
+        "codex-rs/core/src/thread_manager/managed.rs",
+        "codex-rs/core/src/thread_manager/shutdown.rs",
+        "codex-rs/core/src/session/session.rs",
+        "codex-rs/core/src/session/startup.rs",
+        "codex-rs/core/src/session/mod.rs",
+        "codex-rs/core/src/session/handlers.rs",
+        "codex-rs/thread-store/src/lib.rs",
+        "codex-rs/thread-store/src/live_thread.rs",
+        "codex-rs/thread-store/src/local/mod.rs",
+        "codex-rs/thread-store/src/local/live_writer.rs",
+        "codex-rs/thread-store/src/local/read_thread.rs",
+        "codex-rs/thread-store/src/local/thread_rollout_resolver.rs",
+        "codex-rs/thread-store/src/local/model_context.rs",
+        "codex-rs/thread-store/src/local/history_revision.rs",
+        "codex-rs/rollout/src/compression.rs",
+        "codex-rs/thread-store/src/local/thread_history/realtime.rs",
+        "codex-rs/thread-store/src/local/thread_history/realtime_stream.rs",
+        "codex-rs/core/src/realtime_history.rs",
+        "codex-rs/core/src/realtime_history/handoff.rs",
+        "codex-rs/core/src/session/realtime_history.rs",
+        "codex-rs/core/src/session/realtime_handoff.rs",
+        "codex-rs/core/src/session/rollout_reconstruction.rs",
+        "codex-rs/app-server/src/turn_metadata.rs",
+        "codex-rs/app-server/src/turn_metadata",
+        "codex-rs/app-server-protocol/src/turn_metadata_extractors",
+        "codex-rs/core/src/turn_metadata.rs",
+        "codex-rs/rollout/src/compression",
+        "codex-rs/thread-store/src/local/delete_thread.rs"
+      ],
+      "witnesses": [
+        "required:persistent-writer-and-fresh-resume-source-and-runtime",
+        "required:target-projection-after-delete-and-retained-turn-metadata",
+        "required:target-compression-cancellation-and-maintenance-ownership"
+      ]
+    },
+    {
+      "name": "v2-custody-status",
+      "paths": [
+        "codex-rs/core/src/agent/control.rs",
+        "codex-rs/core/src/agent/control/runtime.rs",
+        "codex-rs/core/src/agent/control/legacy.rs",
+        "codex-rs/core/src/agent/control/residency.rs",
+        "codex-rs/core/src/agent/control/spawn.rs",
+        "codex-rs/core/src/agent/control/resume.rs",
+        "codex-rs/core/src/agent/control/mailbox.rs",
+        "codex-rs/core/src/agent/control/delivery.rs",
+        "codex-rs/core/src/agent/control/spawn_guard.rs",
+        "codex-rs/core/src/agent/child_config.rs",
+        "codex-rs/core/src/session/input_queue.rs",
+        "codex-rs/core/src/session/turn_input.rs",
+        "codex-rs/core/src/tasks/mod.rs",
+        "codex-rs/core/src/tasks/lifecycle.rs",
+        "codex-rs/state/src/model/graph.rs",
+        "codex-rs/core/src/agent/control/sender_context.rs"
+      ],
+      "witnesses": [
+        "required:v2-custody-status-source-and-runtime",
+        "required:interrupted-parent-queued-child-reply-publication"
+      ]
+    },
+    {
+      "name": "context-window-header",
+      "paths": [
+        "codex-rs/protocol/src/protocol.rs",
+        "codex-rs/protocol/src/context_window_id.rs",
+        "codex-rs/utils/model-facing-id/src/lib.rs",
+        "codex-rs/thread-store/src/local/revert_thread.rs"
+      ],
+      "witnesses": [
+        "required:typed-window-id-roundtrip-and-revert",
+        "physical-storage:actual-reverted"
+      ]
+    },
+    {
+      "name": "sqlite-engine-inputs",
+      "paths": [
+        "codex-rs/Cargo.toml",
+        "codex-rs/Cargo.lock",
+        "codex-rs/state/Cargo.toml",
+        "codex-rs/thread-store/Cargo.toml",
+        "codex-rs/rollout/Cargo.toml",
+        "codex-rs/core/Cargo.toml",
+        "codex-rs/protocol/Cargo.toml",
+        "codex-rs/state/BUILD.bazel"
+      ],
+      "witnesses": [
+        "required:sqlite-source-identity-and-native-transaction-semantics",
+        "required:python-sqlite-source-identity-and-wal-snapshot"
+      ]
+    },
+    {
+      "name": "read-head-178",
+      "paths": [
+        "codex-rs/thread-store/src/local/rollout_lineage",
+        "codex-rs/thread-store/src/local/thread_history",
+        "codex-rs/thread-store/src/types.rs",
+        "codex-rs/thread-store/src/live_thread.rs",
+        "codex-rs/thread-store/src/local/mod.rs",
+        "codex-rs/thread-store/src/store.rs",
+        "codex-rs/thread-store/src/lib.rs",
+        "codex-rs/thread-store/src/local/create_thread.rs",
+        "codex-rs/thread-store/src/local/original_history.rs",
+        "codex-rs/thread-store/src/local/history_revision.rs",
+        "codex-rs/thread-store/src/local/thread_history_materialization.rs",
+        "codex-rs/thread-store/src/local/rollout_lineage.rs",
+        "codex-rs/thread-store/src/local/list_threads.rs",
+        "codex-rs/thread-store/src/local/read_thread.rs",
+        "codex-rs/thread-store/src/local/search_threads.rs",
+        "codex-rs/thread-store/src/local/rollout_migration/legacy_event.rs",
+        "codex-rs/thread-store/src/local/thread_attachments.rs",
+        "codex-rs/thread-store/src/local/paginated_fork.rs",
+        "codex-rs/app-server/src/request_processors/thread_read_state.rs",
+        "codex-rs/app-server-protocol/src/protocol/v2/thread_list.rs",
+        "codex-rs/rollout/src/search.rs"
+      ],
+      "witnesses": [
+        "required:lineage-page-continuation-revert-identity",
+        "required:selected-stopped-writer"
+      ]
+    },
+    {
+      "name": "metadata-178",
+      "paths": [
+        "codex-rs/app-server-protocol/src/turn_metadata_extractors",
+        "codex-rs/app-server-protocol/src/protocol/v2/turn_metadata.rs",
+        "codex-rs/app-server/src/turn_metadata.rs",
+        "codex-rs/app-server/src/turn_metadata",
+        "codex-rs/core/src/turn_metadata.rs",
+        "codex-rs/rollout/src/list.rs",
+        "codex-rs/rollout/src/model_context.rs",
+        "codex-rs/protocol/src/items.rs",
+        "codex-rs/protocol/src/protocol.rs",
+        "codex-rs/state/src/runtime/threads.rs",
+        "codex-rs/thread-store/src/thread_metadata_sync.rs",
+        "codex-rs/state/src/delegated_preview.rs",
+        "codex-rs/state/src/delivered_prompt.rs"
+      ],
+      "witnesses": [
+        "required:visible-turn-source-representations",
+        "required:preserve-unsupported-cache"
+      ]
+    },
+    {
+      "name": "resource-events-178",
+      "paths": [
+        "codex-rs/exec/src/exec_events.rs",
+        "codex-rs/exec/src/event_processor_with_jsonl_output.rs",
+        "codex-rs/hooks/src/events",
+        "codex-rs/core/src/agent/control/residency.rs"
+      ],
+      "witnesses": [
+        "required:unavailable-evidence-and-revert",
+        "required:live-and-archived-status"
+      ]
+    },
+    {
+      "name": "thread-history-v11",
+      "paths": [
+        "codex-rs/state/thread_history_migrations",
+        "codex-rs/thread-store/src/local/thread_history.rs",
+        "codex-rs/thread-store/src/local/thread_history/segment_paging.rs"
+      ],
+      "witnesses": [
+        "required:verified-alter-projection-state-v11",
+        "required:native-typed-admission-9-10-11",
+        "required:stored-revision-changes-and-replay",
+        "required:retained-projection-isolated-and-mixed"
+      ]
+    },
+    {
+      "name": "rollout-images-180",
+      "paths": [
+        "codex-rs/state/rollout_images_migrations",
+        "codex-rs/state/src/sqlite/rollout_images.rs",
+        "codex-rs/state/src/sqlite/private.rs",
+        "codex-rs/rollout/src/images.rs",
+        "codex-rs/rollout/src/image_envelope.rs",
+        "codex-rs/rollout/src/image_fields.rs",
+        "codex-rs/rollout/src/recorder.rs",
+        "codex-rs/thread-store/src/local/thread_history/images.rs",
+        "codex-rs/thread-store/src/local/rollout_image_hydration.rs",
+        "codex-rs/thread-store/src/local/delete_thread.rs",
+        "codex-rs/thread-store/src/local/thread_image_cleanup_tests.rs",
+        "codex-rs/app-server/src/request_processors/thread_delete.rs",
+        "codex-rs/rollout/src/lib.rs",
+        "codex-rs/state/src/sqlite/rollout_images_tests.rs",
+        "codex-rs/rollout/src/images_tests.rs"
+      ],
+      "witnesses": [
+        "required:stock-image-owners"
+      ]
+    },
+    {
+      "name": "archive-repair-179",
+      "paths": [
+        "codex-rs/rollout/src/state_db.rs",
+        "codex-rs/rollout/src/state_db_tests.rs",
+        "codex-rs/rollout/src/writer_lock.rs",
+        "codex-rs/rollout/src/list.rs",
+        "codex-rs/state/src/runtime/threads.rs",
+        "codex-rs/thread-store/src/local/archive_thread.rs",
+        "codex-rs/thread-store/src/local/unarchive_thread.rs",
+        "codex-rs/thread-store/src/local/thread_rollout_resolver.rs"
+      ],
+      "witnesses": [
+        "pending:archive-repair-interleaving"
+      ]
+    },
+    {
+      "name": "decoder-180",
+      "paths": [
+        "codex-rs/rollout/src/seekable_reader.rs",
+        "codex-rs/rollout/src/compression.rs",
+        "codex-rs/rollout/src/compression/blocking_reader.rs",
+        "codex-rs/rollout/src/policy.rs",
+        "codex-rs/core/src/tools/runtimes/apply_patch.rs",
+        "codex-rs/core/src/tools/events.rs"
+      ],
+      "witnesses": [
+        "pending:repack-and-partial"
+      ]
+    },
+    {
+      "name": "root-switch-180",
+      "paths": [
+        "codex-rs/state/src/sqlite.rs",
+        "codex-rs/app-server/src/in_process_storage.rs",
+        "codex-rs/tui/src/lib.rs"
+      ],
+      "witnesses": [
+        "pending:mixed-root"
+      ]
+    },
+    {
+      "name": "mcp-180",
+      "paths": [
+        "codex-rs/rmcp-client/src",
+        "codex-rs/app-server/src/mcp_refresh.rs",
+        "codex-rs/app-server/src/request_processors/mcp_processor.rs",
+        "codex-rs/app-server/tests/suite/v2/mcp_tool"
+      ],
+      "witnesses": [
+        "pending:installed-reconnect"
+      ]
+    }
+  ],
+  "outside": []
+}
