@@ -371,3 +371,64 @@ A replacement at the same name needs a fresh review. If access to any
 registered version changes, request a new review before reading further
 pages or totals. Unregistered files remain available for observation within
 authorized roots. A plan grants no removal permission.
+
+## Registry maintenance
+
+Through the registry maintenance API, an operator with both `observe` and
+`administer` can review and erase a
+project's purpose descriptions for one visible version. This operation
+does not touch project files or sessions.
+
+1. Call `maintenance_usage` with an empty object for registry storage.
+   Add `version_id` to measure visible claim and event text for one version.
+2. Call `maintenance_preview` with that `version_id` and optionally
+   `budget_bytes`. Review the one-based claim positions, group identifiers
+   and event keys in `eligible`. A stop reason means no approval is available.
+3. Call `maintenance_apply` with the same inputs, the returned `confirmation`
+   and `decision` set to `erase_purpose`. Each call rechecks visibility,
+   grant, version state and the selected fields. After a conflict, interruption
+   or lost reply, reopen and preview again.
+
+The current purpose becomes empty and previous registration and annotation
+events lose their purpose field. The registry records the decision and count
+in the same transaction. `removed` counts fields, `retained` counts measured
+records whose identities remain, `anonymized` is zero and `unknown` flags
+incomplete selection. Tags, paths, decisions, dependencies, Keep, unresolved
+attempts, history checkpoints and coverage gaps remain. Replaying a registration
+or annotation with the same project and request key returns its durable receipt.
+A new key is an independent event. Preserve receipts and cleared fields through
+reindexing and any schema migration. An unknown registry format refuses writes.
+
+### Reading storage measurements
+
+Database, free page, rollback journal, WAL and shared memory extents cover the
+whole registry, including other projects. They cannot attribute costs to one
+project. Scoped text measures visible claims and non-link events, with indexed
+text keys counted separately. It excludes tree overhead, integer identifiers,
+padding and unrelated tables. The retained text estimate excludes eligible
+purpose text. Physical table and index breakdowns are unavailable. Replay
+receipts lack root and session provenance, so their aggregate counts and key
+bytes are unavailable even for an administrator. Each receipt retains a
+64-byte fingerprint plus the encoded project and request key.
+
+The application samples sidecar growth before commit. Exact temporary peak
+is unavailable. Logical removal does not guarantee space recovery or physical
+erasure. Old readers, journals, WAL frames, backups, external logs, manifests,
+previous responses and unrelated fields can retain copies.
+
+### When maintenance stops
+
+Each selection allows 256 measured records, 2,000,000 primary text bytes
+and approximately two million SQL instructions. The maximum temporary
+budget is 256 MiB. For `temporary_limit`, check the reported reserve before
+raising the requested budget. For `disk_space`, restore free capacity first.
+
+SQLite limits database growth to 1 MiB during the operation. Its journal size
+setting cannot cap peak transaction writes. The preflight therefore reserves
+journal space for every page including permitted growth and overhead, up to
+64 MiB. Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
+the ceiling is 15,844 existing pages. Even a single description can trigger
+`journal_limit`. A larger temporary budget cannot override it. Keep the
+registry intact and defer erasure until an authorized reduction in page count
+or a supported larger transaction bound is available. Inspection remains
+available. Never drop protection or replay evidence to meet the limit.
