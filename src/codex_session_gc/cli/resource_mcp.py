@@ -43,7 +43,7 @@ def serve(client: ResourceClient) -> None:
         version=__version__,
         instructions='Call resource_discover with {"data":{}} first. '
         "Pass each request as data. "
-        "Retry a write with the original request key and identical fields.",
+        "Reuse the original key and fields when retrying registration.",
     )
     for name, action in ACTIONS.items():
         if name in allowed:
@@ -51,6 +51,10 @@ def serve(client: ResourceClient) -> None:
                 _handler(client, name),
                 name=f"resource_{name}",
                 description=action.description,
-                annotations=ToolAnnotations(read_only_hint=action.read_only, open_world_hint=False),
+                annotations=ToolAnnotations(
+                    read_only_hint=action.read_only,
+                    destructive_hint=action.destructive,
+                    open_world_hint=False,
+                ),
             )
     server.run("stdio")

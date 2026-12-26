@@ -63,48 +63,62 @@ class Session:
 
     def inspect(self, version: str, *, dispatching: bool = False) -> Guard:
         row = self.db.execute(
-            """SELECT revision,removed,reserved AND NOT ?3,ambiguous,owner<>?2,pending IS NOT NULL,
-            EXISTS(SELECT 1 FROM decisions WHERE version_id=?1 AND project=?2 AND keep),
-            EXISTS(SELECT 1 FROM uses WHERE version_id=?1 AND project=?2),
-            EXISTS(SELECT 1 FROM links WHERE target=?1 AND kind='depend' AND project=?2),
-            EXISTS(SELECT 1 FROM claims JOIN batches USING(group_id)
-                WHERE version_id=?1 AND claims.project=?2 AND NOT done),
-            EXISTS(SELECT 1 FROM links WHERE version_id=?1 AND kind='dispute' AND project=?2),
-            EXISTS(SELECT 1 FROM decisions WHERE version_id=?1 AND project<>?2 AND keep
-                UNION ALL SELECT 1 FROM uses WHERE version_id=?1 AND project<>?2
-                UNION ALL SELECT 1 FROM links WHERE target=?1 AND kind='depend' AND project<>?2
-                UNION ALL SELECT 1 FROM links WHERE version_id=?1 AND kind='dispute'
-                    AND project<>?2
-                UNION ALL SELECT 1 FROM claims JOIN batches USING(group_id)
-                    WHERE version_id=?1 AND claims.project<>?2 AND NOT done)
-            FROM versions WHERE version_id=?1""",
-            (version, self.project, dispatching),
+            _SINGLE,
+            {"project": self.project, "version": version, "dispatching": dispatching},
         ).fetchone()
         if row is None:
             raise AccessDeniedError
-        labels = (
-            "removed",
-            "reserved",
-            "ambiguous",
-            "not_owner",
-            "transfer_pending",
-            "keep",
-            "use",
-            "dependency",
-            "incomplete",
-            "disputed",
-            "protected",
-        )
-        reasons = tuple(k for k, v in zip(labels, row[1:], strict=True) if v)
-        return Guard(
-            version,
-            row[0],
-            removal_blocked(
-                protected=any(reason not in {"use", "dependency"} for reason in reasons),
-                has_consumers=bool({"use", "dependency"}.intersection(reasons)),
-            ),
-            reasons,
-        )
+        return guard_from_flags(version, row[0], row[1:])
+
+
+GUARD_COLUMNS = """
+ v.revision,v.removed,v.reserved AND NOT :dispatching,v.ambiguous,
+ v.owner<>:project,v.pending IS NOT NULL,
+ EXISTS(SELECT 1 FROM decisions WHERE version_id=v.version_id AND project=:project AND keep),
+ EXISTS(SELECT 1 FROM uses WHERE version_id=v.version_id AND project=:project),
+ EXISTS(SELECT 1 FROM links WHERE target=v.version_id AND kind='depend' AND project=:project),
+ EXISTS(SELECT 1 FROM claims JOIN batches USING(group_id)
+     WHERE version_id=v.version_id AND claims.project=:project AND NOT done),
+ EXISTS(SELECT 1 FROM links WHERE version_id=v.version_id AND kind='dispute' AND project=:project),
+ EXISTS(SELECT 1 FROM decisions WHERE version_id=v.version_id AND project<>:project AND keep
+ UNION ALL SELECT 1 FROM uses WHERE version_id=v.version_id AND project<>:project
+ UNION ALL SELECT 1 FROM links WHERE target=v.version_id AND kind='depend' AND project<>:project
+ UNION ALL SELECT 1 FROM links WHERE version_id=v.version_id AND kind='dispute'
+         AND project<>:project
+ UNION ALL SELECT 1 FROM claims JOIN batches USING(group_id)
+         WHERE version_id=v.version_id AND claims.project<>:project AND NOT done)
+"""
+_VERSION = " FROM versions v WHERE v.version_id=:version"
+_SINGLE = "SELECT " + GUARD_COLUMNS + _VERSION
+
+
+GUARD_LABELS = (
+    "removed",
+    "reserved",
+    "ambiguous",
+    "not_owner",
+    "transfer_pending",
+    "keep",
+    "use",
+    "dependency",
+    "incomplete",
+    "disputed",
+    "protected",
+)
+
+
+def guard_from_flags(version: str, revision: str, flags: tuple[object, ...]) -> Guard:
+    """Interpret the shared SQL projection for a single version or a streamed query."""
+    reasons = tuple(k for k, v in zip(GUARD_LABELS, flags, strict=True) if v)
+    return Guard(
+        version,
+        revision,
+        removal_blocked(
+            protected=any(reason not in {"use", "dependency"} for reason in reasons),
+            has_consumers=bool({"use", "dependency"}.intersection(reasons)),
+        ),
+        reasons,
+    )
 
 
 _DISPATCH: ContextVar[tuple[Connection, AccessContext, str] | None] = ContextVar(

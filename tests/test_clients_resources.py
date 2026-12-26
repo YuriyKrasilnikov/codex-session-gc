@@ -182,10 +182,18 @@ def test_manifest_restart(clients: Clients) -> None:
             tools = (await session.list_tools()).tools
             _equal(
                 {t.name for t in tools},
-                {"resource_discover", "resource_lookup", "resource_due", "resource_events"},
+                {
+                    "resource_discover",
+                    "resource_lookup",
+                    "resource_due",
+                    "resource_events",
+                    "resource_scan",
+                    "resource_query",
+                },
             )
             _equal(
-                all(t.annotations and t.annotations.read_only_hint for t in tools), expected=True
+                {t.name for t in tools if t.annotations and not t.annotations.read_only_hint},
+                set(),
             )
             _equal((await _call(session, "discover"))["decisions"], [])
             _equal(await _call(session, "lookup", **version), expected)
@@ -266,7 +274,7 @@ def test_input_and_session_isolation(clients: Clients) -> None:
 @pytest.mark.parametrize(
     ("right", "actions", "decisions"),
     [
-        ("observe", {"lookup", "events", "due"}, set()),
+        ("observe", {"lookup", "events", "due", "scan", "query"}, set()),
         ("register", {"register", "complete", "decide"}, {"annotate", "fact"}),
         (
             "protect",
@@ -309,3 +317,42 @@ def test_independent_capabilities(
         data={**group, "decision": "keep", "request_key": "hold"},
         error=right != "protect",
     )
+
+
+def test_visible_scan_with_restricted_names(clients: Clients) -> None:
+    """Verify both transports return useful visible results without leaking held names."""
+    report = clients.root / "report"
+    alias = clients.root / "reserved"
+    private = clients.database.parent / "internal"
+    private.write_text("private-data")
+    alias.hardlink_to(private)
+    paths = [str(report), str(alias), str(private)]
+    visible = clients.cli("scan", actor="reader", data={"paths": paths})
+    _equal([row["path"] for row in visible["items"]], [str(report)])
+    _equal(visible["totals"]["logical_bytes"], len("report"))
+    _equal(set(visible["gaps"]), {"restricted", "disputed"})
+    _equal(visible["totals"]["recoverable_bytes"], None)
+    _equal(visible["items"][0]["status"], "present")
+    for omitted in (str(alias), str(private), "private-data"):
+        if omitted in json.dumps(visible):
+            pytest.fail("Restricted resource exposed by scan")
+    directory = clients.cli("scan", actor="reader", data={"directory": str(clients.root)})
+    _equal(directory["totals"]["versions"], 2)
+    clients.cli("scan", data={"paths": paths, "directory": str(clients.root)}, error=True)
+    clients.cli("scan", data={"directory": str(clients.root), "limit": 101}, error=True)
+    clients.cli("scan", data={"paths": []}, error=True)
+
+    async def compare() -> None:
+        async with clients.sdk("reader") as session:
+            read = await _call(session, "scan", paths=paths)
+            for key in ("items", "totals", "gaps"):
+                _equal(read[key], visible[key])
+            discovery = await _call(session, "discover")
+            _equal("logical_bytes" in discovery["query_fields"], expected=True)
+            _equal("relationships" in discovery["query_fields"], expected=False)
+            _equal("size" in discovery["query_options"]["sort"], expected=True)
+            clients.cli("revoke", actor="reader")
+            refused = await session.call_tool("resource_scan", {"data": {"paths": paths}})
+            _equal(refused.is_error, expected=True)
+
+    asyncio.run(compare())
