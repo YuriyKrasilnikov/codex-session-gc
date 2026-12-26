@@ -237,7 +237,7 @@ def test_http_404_is_distinct_from_other_failures(
     async def headers(_reader: object) -> tuple[int, dict[str, str]]:
         return status, {}
 
-    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
     monkeypatch.setattr(download, "_headers", headers)
 
     async def run() -> None:
@@ -363,7 +363,7 @@ def test_redirect_abort_then_complete_response_closes_gracefully(
         index += 1
         return reader, writer
 
-    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
 
     async def run() -> None:
         data = bytearray()
@@ -396,7 +396,7 @@ def test_truncated_response_aborts(monkeypatch: pytest.MonkeyPatch) -> None:
         reader.feed_eof()
         return reader, writer
 
-    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
 
     async def run() -> None:
         with pytest.raises(DownloadError, match="transfer failed"):
@@ -437,7 +437,7 @@ def _check_requests(
         writers.append(writer)
         return reader, writer
 
-    monkeypatch.setattr(download.asyncio, "open_connection", connect)
+    monkeypatch.setattr(asyncio, "open_connection", connect)
     if _CREDENTIAL in repr(transport):
         pytest.fail("Transport representation exposed the publisher credential")
 

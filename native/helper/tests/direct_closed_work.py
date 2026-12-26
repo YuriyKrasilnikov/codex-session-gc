@@ -119,7 +119,7 @@ def case(name, schema_version=64, body_size=None):
         request["version"] = 7
         request["deletion_scope"] = [child]
         if schema_version == 64:
-            upgrade(home)
+            upgrade(home, expected_history=10)
             with sqlite3.connect(home / "state_5.sqlite") as db:
                 db.execute("INSERT INTO guardian_review_feedback VALUES(?,?,?)", ("retained", root, b"preserve"))
                 db.execute("INSERT INTO thread_read_receipts VALUES(?,?,?,?)", (root, None, "preserve", None))

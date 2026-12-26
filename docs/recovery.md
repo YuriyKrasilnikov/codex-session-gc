@@ -6,7 +6,8 @@ on hold while the result is uncertain.
 
 | Symptom | Start here | Evidence to preserve |
 | --- | --- | --- |
-| CLI, terminal or MCP cleanup stopped responding | [Cleanup](#cleanup) | Receipt path, operation UUID, original installation and report |
+| Project file cleanup lost its reply | [Project resource attempts](#project-resource-attempts) | Registry, operation ID and control of the affected outputs |
+| Session cleanup stopped responding | [Cleanup](#cleanup) | Receipt path, operation UUID, original installation and report |
 | The launcher may have switched versions | [Installer activation](#installer-activation) | Installation UUID, application and bin directories, verified installer |
 | A support check or update failed | [Compatibility update](#compatibility-update) | Installation UUID, selected record and verification context |
 | A Keep response was lost | [Inspect marks](cleanup.md#protect-a-history-with-keep) | Selected home and exact history ID |
@@ -78,6 +79,25 @@ It records an observed terminal state without repeating or reversing the switch.
 
 A completed stage with no activation intent is a separate case. Follow the
 [activation steps](install.md#activate-the-release) for that staged ID.
+
+### Return to an earlier installation
+
+For a reversible client switch, keep a separately verified installation with
+its own application and bin directories. Record both absolute launcher paths,
+installation IDs and MCP commands. Resolve any outstanding activation first.
+Stop submitting cleanup, then select the earlier launcher and reconnect with
+its matching MCP command. Verify the CLI version and the responding server.
+Return to the newer version by selecting its original paths and reconnecting.
+
+This changes the client only. Preserve the registry, Keep decisions and
+receipts. GC 0.11.0 introduces resource registry format 1. GC 0.10.0 has
+no resource commands and cannot manage that registry. A client that
+encounters an unknown registry format refuses writes. Use a matching
+client to inspect prior operations.
+Do not overwrite a managed link, replay a recorded activation or restore an
+old database over a newer one. If activation ended as `not_activated`, the
+previous launcher remains selected. Use fresh installation and bin directories
+for a new independent installation.
 
 ## Compatibility update
 
@@ -269,3 +289,60 @@ reported by activation. The old launcher and existing client registrations are
 not switched by this operation. Retain the old installation and its receipt
 consumers while unresolved receipts depend on them; inspect those receipts using
 their original consumer as described above.
+
+## Project resource attempts
+
+Keep the job's outputs and their parent directories under project control.
+Press **Y** in `resources ui` and enter the saved operation ID, or
+[check status by CLI or MCP](cleanup.md#recover-a-lost-result). Use the
+same registry. A session receipt cannot answer a project file request.
+
+Keep the operation ID when a cleanup reply is lost. Read status under a
+current project grant. Never resubmit to find out what happened. Status uses
+the original item order and version IDs, even when a name has been reused.
+Each page contains at most 100 entries and reflects one read transaction.
+A later page can include newer evidence. An unavailable ID gives no evidence
+of success or failure.
+
+The journal binds an ID to the project, actor, grant revision, executor,
+action, reviewed membership and revision, and ordered candidate versions.
+Each candidate binds the exact name, ancestor identities, version and
+decision revision. The only permitted effect is unlinking that single name.
+The caller must establish project confirmation independently. Equality of
+a digest proves neither permission nor confirmation. Identical authorized
+submissions return status without resuming work. Changed bindings conflict.
+
+1. Check every name against its registered version and commit the entire
+   intent before dispatch. A failure here requests no action. Every item
+   starts as `unattempted`.
+2. Order dispatches by version in the shared registry. Commit a reservation
+   as `uncertain` before requesting an effect. Other IDs cannot dispatch a
+   reserved or confirmed version. Record a blocked competitor as `refused`.
+   The same transaction reserves that version against new uses in the
+   registry. This reservation survives a worker rollback or lost reply.
+3. Under the registry write transaction, recheck current authority,
+   reservation, protections and exact filesystem identity before any effect.
+   A trusted executor can report `refused` with evidence that it took no
+   action or `confirmed` with a receipt for that version and effect.
+   A lost receipt, interrupted transaction or ambiguous result leaves the
+   reservation uncertain. Stop at uncertainty. Later items remain untouched.
+4. A mixture of confirmed and other items is `partial`. Otherwise uncertainty
+   takes precedence over refusal. Check each item before deciding what remains.
+   For example, after the second request loses its reply, a three-item
+   attempt can report confirmed, uncertain and unattempted respectively.
+
+Reconciliation requires administrative authority and independent attributable
+evidence for the exact operation, ordinal and version. Append the decision
+and retain the original evidence. Only proof that no action occurred can
+release an uncertain reservation for another attempt. Confirmation marks
+the original version removed in the same transaction as the receipt,
+including when the original worker transaction rolled back.
+Absence of a path or receipt alone proves nothing. Neither status nor
+reconciliation calls the executor. An interrupted attempt never resumes automatically.
+
+Preserve the operation binding, ordered target identities, dispatch states,
+reservations, receipts and reconciliation attribution through compaction,
+descriptive erasure and migration. Keep the registry and journal together.
+An incompatible writer must refuse changes. Do not roll back to a database
+copy that predates an effect. A restored stale copy cannot prove which
+requests reached the filesystem.

@@ -62,8 +62,12 @@ storage or replace an executable.
 
 The `coverage` report identifies the `inspected_root` and reports
 `producer_root_observation` as `not_observed`: doctor does not discover the
-producer's effective root. Its `observations` describe the known path
-`message_board_guardian_1.sqlite` under that home as `guardian_v3_board`.
+producer's effective root. The named observations include
+`message_board_guardian_1.sqlite` as `guardian_v3_board` and
+`rollout-images/images_1.sqlite` as `rollout_images`. The latter follows
+the Codex home even if ordinary state databases use a different directory.
+Doctor reports what is at that path. The native executor checks image
+ownership separately before cleanup.
 Each observation includes the path, `presence`, `profile_relation`,
 `observed_at`, `detail` and `next_action`. The timestamp applies to that
 observation alone, not to a consistent snapshot of the home.
@@ -261,11 +265,50 @@ Follow the [qualification procedure](maintaining-compatibility.md) when an execu
 
 ## Release qualifications
 
-[0.10.0](#0100-behavior) · [0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
+[0.11.0](#0110-behavior) · [0.10.0](#0100-behavior) · [0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
 [0.6.0](#060-contract) · [0.5.2](#052-contract) · [0.5.0 and 0.5.1](#050-and-051-contract)
 
 These version-specific assessments preserve the scope and evidence for each release.
 For current installed-user checks, start with [compatibility observations](#read-only-compatibility-observations).
+
+## 0.11.0 behavior
+
+GC 0.11.0 bundles an assessment for stock Codex CLI **0.180.0**. Look up
+**0.178.0** separately in the [catalog](#selecting-an-assessment) for the
+same build. There is no implied support for versions between these two.
+
+The tested operation removes a selected, stopped child of a persistent
+local session on Ubuntu 26.04 LTS x86_64 with glibc 2.43. The parent and
+child were archived and then unarchived. A held writer prevented cleanup.
+After cleanup the parent resumed and an unrelated session completed a turn.
+All related metadata and references must have finished publishing before
+the operation. A writer check alone cannot establish this.
+
+| Parent configuration | Observed child |
+| --- | --- |
+| V1 legacy | Paginated |
+| V2 legacy | Legacy |
+| V2 paginated | Paginated |
+
+The stock runs used a scripted local provider with plugins, local thread
+store compression and background history migration disabled. The execution
+profile accepts absence of the optional history database or its exact
+schema through migration 9, 10 or 11. It checks retained history locations
+and representations again before removal. A missing paginated source needs
+investigation even when a legacy session could recover its archive path.
+
+**Images stay in place.** Cleanup refuses a group if a selected or affected
+history owns any rollout image, including an image shared with another
+session. A verified live SQLite write-ahead log with only unrelated owners
+can pass. A busy writer, inconsistent log, ambiguous snapshot or unresolved
+owner blocks cleanup. Let the producer finish and review a fresh plan.
+Keep the database and its sidecars together. GC does not repair them.
+The stock image cases used 0.180.0 with V2 paginated history.
+
+Derived turn metadata may remain. Separate Guardian V3 storage, specialized
+Guardian ownership, live realtime sessions and rollback migrations remain
+outside this assessment. Use the original matched consumer to resolve
+[older receipts](recovery.md#interpreting-outcomes-and-changing-versions).
 
 ## 0.10.0 behavior
 

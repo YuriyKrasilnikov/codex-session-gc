@@ -19,7 +19,7 @@ from codex_session_gc import diagnostics
 from codex_session_gc import sqlite_engine as sqlite3
 from codex_session_gc._version import __version__
 from codex_session_gc.artifacts import ArtifactIdentity, SourceIdentity
-from codex_session_gc.cli import closed_work_execution, timing_display
+from codex_session_gc.cli import closed_work_execution, resource_commands, timing_display
 from codex_session_gc.cli.console_display import attachment_plan_lines, clean, preview_lines
 from codex_session_gc.cli.console_tasks import preview_selection
 from codex_session_gc.cli.mcp_capability import McpCapability
@@ -181,6 +181,9 @@ def _parser() -> argparse.ArgumentParser:  # noqa: PLR0915
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", action="version", version=__version__)
     commands = parser.add_subparsers(dest="command", required=True)
+    resource_commands.add_commands(
+        commands.add_parser("resources", help="Manage project records independently of sessions")
+    )
     explain = commands.add_parser(
         "explain",
         help="List topics or read guidance offline",
@@ -471,10 +474,18 @@ def _doctor(arguments: argparse.Namespace) -> int:
     return doctor_report.exit_code
 
 
+def _resources(arguments: argparse.Namespace) -> int:
+    if arguments.resource_action == "mcp":
+        return _mcp(arguments)
+    return resource_commands.run(arguments)
+
+
 def _mcp(arguments: argparse.Namespace) -> int:
     """Start one MCP server with locally fixed storage authority."""
-    from codex_session_gc.cli import mcp_server  # noqa: PLC0415
+    from codex_session_gc.cli import mcp_server, resource_mcp  # noqa: PLC0415
 
+    if arguments.command == "resources":
+        return resource_commands.run(arguments, resource_mcp.serve)
     home = arguments.home.expanduser().resolve()
     if not home.is_dir():
         _parser().error("--home must name an existing directory")
@@ -615,6 +626,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if arguments is None:
         return INVALID_INPUT_EXIT
     handlers = {
+        "resources": _resources,
         "explain": _explain,
         "support": _support,
         "doctor": _doctor,

@@ -1,4 +1,4 @@
-"""Isolated wire-7/state-64/history-9-and-10 closed-work effects through native storage and journal APIs."""
+"""Isolated wire-7/state-64/history-9-through-11 closed-work effects through native storage and journal APIs."""
 
 import concurrent.futures
 import fcntl
@@ -208,14 +208,14 @@ def capture_targets(home, selected):
         return result
 
 
-def upgrade(home):
+def upgrade(home, *, expected_history=11):
     """The fixture producer runs the compiled official reference migrations itself."""
     with s.connection(home / "state_5.sqlite") as db:
         latest = db.execute("SELECT MAX(version) FROM _sqlx_migrations").fetchone()[0]
         assert latest == 64, latest
     with s.connection(home / "thread_history_1.sqlite") as db:
         latest = db.execute("SELECT MAX(version) FROM _sqlx_migrations").fetchone()[0]
-        assert latest == 10, latest
+        assert latest == expected_history, latest
 
 
 def prepare(directory, schema_version=64, history_version=10):
@@ -227,7 +227,12 @@ def prepare(directory, schema_version=64, history_version=10):
     member = native("add-member", home)
     assert member.returncode == 0, member.stderr
     unrelated = json.loads(member.stdout)
-    assert history_version in (9, 10), history_version
+    assert history_version in (9, 10, 11), history_version
+    if history_version < 11:
+        with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+            db.execute("ALTER TABLE thread_history_projection_state DROP COLUMN items_revision_byte_offset")
+            db.execute("ALTER TABLE thread_history_projection_state DROP COLUMN items_revision")
+            db.execute("DELETE FROM _sqlx_migrations WHERE version=11")
     if history_version == 9:
         with s.sqlite_context(home / "thread_history_1.sqlite") as db:
             db.execute("ALTER TABLE thread_turns DROP COLUMN client_turn_id")
@@ -272,7 +277,7 @@ def prepare(directory, schema_version=64, history_version=10):
                 (identity, "rt", 2, 1780272000000, "fixture", "{}"),
             )
             db.execute(
-                "INSERT INTO thread_history_projection_state VALUES(?,?,?)", (identity, 0, 3)
+                "INSERT INTO thread_history_projection_state(thread_id,next_rollout_byte_offset,next_rollout_ordinal) VALUES(?,?,?)", (identity, 0, 3)
             )
     aid, uid = s.j.AttemptId(uuid.uuid4()), s.j.UnitId(uuid.uuid4())
     payload = s.j.Payload("fixture/native-observation", 1, b"isolated current native producer")
@@ -324,11 +329,11 @@ def edit_header(path, edit):
     path.write_text("".join(lines))
 
 
-def run_case(name):
+def run_case(name, *, history_version=10):
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="cw-batch-") as temporary:
         directory = pathlib.Path(temporary)
-        manifest, unrelated, request, aid, uid, payload = prepare(directory)
+        manifest, unrelated, request, aid, uid, payload = prepare(directory, history_version=history_version)
         home = pathlib.Path(manifest["home"])
         root, child = manifest["main"], manifest["target"]
         sibling = None
@@ -440,6 +445,9 @@ def run_case(name):
                     ("fixture-other-provider", child),
                 )
         if name == "paginated":
+            if history_version == 11:
+                with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+                    db.execute("UPDATE thread_history_projection_state SET items_revision=?, items_revision_byte_offset=?", ("fixture-revision", 0))
             edit_header(
                 pathlib.Path(manifest["target_path"]),
                 lambda meta: meta.update(history_mode="paginated"),
@@ -1012,7 +1020,7 @@ def run_case(name):
             assert pathlib.Path(unrelated["path"]).read_bytes() == retained_fork_bytes
             progress["after_ownership_release"] = released
         return dict(
-            case=name,
+            case=f"{name}-history-{history_version}" if history_version != 10 else name,
             outcome=outcome,
             elapsed_seconds=round(time.monotonic() - started, 3),
             progress=progress,
