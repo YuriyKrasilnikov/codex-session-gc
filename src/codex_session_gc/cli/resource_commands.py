@@ -10,8 +10,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from codex_session_gc import sqlite_engine
+from codex_session_gc.cli import resource_ui
+from codex_session_gc.resources import cleanup, maintenance, query
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
-from codex_session_gc.resources.registry import MAX_REQUEST, Registry, RegistryError
+from codex_session_gc.resources.inventory import interface as inventory
+from codex_session_gc.resources.registry import MAX_REQUEST, Registry, RegistryError, authorize
+from codex_session_gc.resources.registry._validation import digest
 
 if TYPE_CHECKING:
     import argparse
@@ -26,9 +30,75 @@ class Action:
 
     description: str
     read_only: bool = False
+    requires: tuple[Right, ...] = ()
+    handler: (
+        Callable[[Registry, AccessContext, str, dict[str, object]], dict[str, object]] | None
+    ) = None
+    destructive: bool = False
 
 
+_OBSERVE = (Right.OBSERVE,)
+_MANAGE = (Right.OBSERVE, Right.ADMINISTER)
 ACTIONS = {
+    "scan": Action(
+        "Observe up to 100 paths or a single directory with optional limit. "
+        "Use paths (an array of absolute filenames) or directory. No registration or cleanup.",
+        read_only=True,
+        requires=_OBSERVE,
+        handler=inventory.request,
+    ),
+    "query": Action(
+        "Filter, order and group visible versions. Supply filters, group_by, sort, direction, "
+        "fields and limit as needed. Reuse the same parameters with the returned cursor.",
+        read_only=True,
+        requires=_OBSERVE,
+        handler=query.request,
+    ),
+    "maintenance_usage": Action(
+        "Inspect registry storage cost. Optionally include one visible version_id.",
+        read_only=True,
+        requires=_MANAGE,
+        handler=maintenance.request,
+    ),
+    "maintenance_preview": Action(
+        "Review purpose metadata erasure for version_id under optional budget_bytes.",
+        read_only=True,
+        requires=_MANAGE,
+        handler=maintenance.request,
+    ),
+    "maintenance_apply": Action(
+        "Erase reviewed purpose metadata. Supply version_id, the same budget, confirmation "
+        "and decision erase_purpose. This leaves the files and protections in place.",
+        requires=_MANAGE,
+        handler=maintenance.request,
+        destructive=True,
+    ),
+    "plan": Action(
+        "Review group_id with optional read_budget_bytes or page plan_id with offset and limit. "
+        "Review all eligible items before confirming.",
+        requires=_OBSERVE,
+        handler=cleanup.request,
+    ),
+    "confirm": Action(
+        "Remove the reviewed eligible files of a finished job. Requires the operator's "
+        "stable output guarantee. Supply plan_id, digest, a unique operation_id and "
+        "confirm=true. After a lost reply use status with that operation_id.",
+        requires=(*_OBSERVE, Right.REMOVE, Right.FINISHED_OUTPUTS),
+        handler=cleanup.request,
+        destructive=True,
+    ),
+    "status": Action(
+        "Read saved outcomes by operation_id with optional offset and limit. No retries.",
+        read_only=True,
+        requires=_OBSERVE,
+        handler=cleanup.request,
+    ),
+    "reconcile": Action(
+        "Check one uncertain result under operator coordination. Supply operation_id, "
+        "index and version_id. Missing files do not establish successful removal.",
+        requires=(*_MANAGE, Right.FINISHED_OUTPUTS),
+        handler=cleanup.request,
+    ),
     "discover": Action(
         "List granted rights, actions, decisions, fields and source quality.", read_only=True
     ),
@@ -61,6 +131,7 @@ def add_commands(parser: argparse.ArgumentParser) -> None:
         "init": "Create a new registry in an existing private directory.",
         "grant": "Replace one actor's entire grant and invalidate old connections.",
         "revoke": "Remove the actor's grant and invalidate old connections.",
+        "ui": "Browse and review records for this project in the terminal.",
         "mcp": "Serve only this actor's resource tools over stdio.",
         **{name: action.description for name, action in ACTIONS.items()},
     }
@@ -143,11 +214,45 @@ class ResourceClient:
     registry: Registry
     context: AccessContext
 
-    def request(self, action: str, data: dict[str, object]) -> dict[str, object]:
-        """Route a known operation and recheck its grant inside the registry."""
-        if action not in ACTIONS:
+    def request(
+        self,
+        action: str,
+        data: dict[str, object],
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> dict[str, object]:
+        """Use the same permission-aware entry points for local and connected clients."""
+        spec = ACTIONS.get(action)
+        if spec is None:
             raise AccessDeniedError
-        return self.registry.request(self.context, action, data)
+        if spec.handler is None:
+            result = self.registry.request(self.context, action, data)
+            if action == "discover":
+                _include_actions(result)
+            return result
+        digest(data)
+        # The adapter rechecks authorization in its own transaction.
+        with self.registry.read() as db:
+            for right in spec.requires:
+                authorize(db, self.context, right)
+        if action == "query":
+            return query.request(self.registry, self.context, action, data, cancelled=cancelled)
+        return spec.handler(self.registry, self.context, action, data)
+
+
+def _include_actions(result: dict[str, object]) -> None:
+    """Describe only the operations available to this connection."""
+    actions, rights = result["actions"], result["rights"]
+    if not isinstance(actions, list) or not isinstance(rights, list):
+        raise AccessDeniedError
+    if Right.OBSERVE in rights:
+        result["query_fields"] = query.query_fields()
+        result["query_options"] = query.query_options()
+    actions.extend(
+        name
+        for name, spec in ACTIONS.items()
+        if spec.requires and all(right in rights for right in spec.requires)
+    )
 
 
 def _local(
@@ -173,6 +278,9 @@ def _local(
         registry.revoke(arguments.actor)
         return {"revoked": True}
     client = ResourceClient(registry, registry.launch(arguments.actor))
+    if action == "ui":
+        resource_ui.run(client)
+        return None
     if serve is not None:
         serve(client)
         return None

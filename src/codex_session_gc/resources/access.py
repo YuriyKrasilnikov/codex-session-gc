@@ -29,6 +29,7 @@ class Right(StrEnum):
     PROTECT = "protect"
     ADMINISTER = "administer"
     REMOVE = "remove"
+    FINISHED_OUTPUTS = "finished_outputs"
 
 
 class AccessDeniedError(Exception):

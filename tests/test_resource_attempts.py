@@ -502,3 +502,58 @@ def test_verify_in_transaction(trial: Trial) -> None:
     result = journal.reconcile_verified(context, "operation", 0, first.version_id, verify)
     if checked != [first] or result.items[0].state != State.CONFIRMED:
         raise AssertionError
+
+
+def test_fresh_precheck(trial: Trial) -> None:
+    """Preparation sees committed intent with no write lock and never runs on replay."""
+    checked: list[Target] = []
+
+    def prepare(target: Target) -> None:
+        with trial.registry.transaction() as db:
+            if guard(db, trial.context, target.version_id, target.path).blocked:
+                raise AssertionError
+        page = trial.reopen().status(trial.context, trial.intent.operation_id)
+        if page.items[len(checked)].state != State.UNATTEMPTED:
+            raise AssertionError
+        checked.append(target)
+
+    for _ in range(2):
+        trial.reopen().submit(trial.context, trial.intent, trial.worker, precheck=prepare)
+    if checked != list(trial.intent.targets) or trial.calls != checked:
+        raise AssertionError
+
+
+def test_failed_precheck(trial: Trial) -> None:
+    """Leave failed and later targets untouched without retrying a disconnected attempt."""
+    first, second, _ = trial.intent.targets
+    checked: list[Target] = []
+
+    def prepare(target: Target) -> None:
+        checked.append(target)
+        if target == second:
+            raise FileNotFoundError
+
+    with pytest.raises(FileNotFoundError):
+        trial.reopen().submit(trial.context, trial.intent, trial.worker, precheck=prepare)
+    page = trial.reopen().submit(trial.context, trial.intent, trial.worker, precheck=prepare)
+    if (
+        trial.calls != [first]
+        or checked != [first, second]
+        or any(item.state != State.UNATTEMPTED for item in page.items[1:])
+    ):
+        raise AssertionError
+
+
+def test_precheck_revocation(trial: Trial) -> None:
+    """An initial or intervening loss of authority prevents the worker from running."""
+    checked: list[Target] = []
+
+    def prepare(target: Target) -> None:
+        checked.append(target)
+        trial.registry.revoke(trial.context.actor)
+
+    for _ in range(2):
+        with pytest.raises(AccessDeniedError):
+            trial.reopen().submit(trial.context, trial.intent, trial.worker, precheck=prepare)
+    if checked != [trial.intent.targets[0]] or trial.calls:
+        raise AssertionError
