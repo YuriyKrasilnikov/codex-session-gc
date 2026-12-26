@@ -168,3 +168,11 @@ def page(data: bytes, report: Report, providers: Mapping[str, str]) -> str | Non
     report.unavailable_turns.extend(gaps)
     report.boundary = boundary
     return cursor
+
+
+def session_id(data: bytes) -> str:
+    """Validate the identity of a selected rollout's first record."""
+    row = _load(data)
+    if row.get("type") != "session_meta":
+        raise ValueError
+    return _text(_object(row["payload"])["id"])

@@ -248,3 +248,66 @@ Source comparison at 0.179.0 showed changes to prompt matching and summary
 handling. Live execution output can lose move destinations and remap item IDs.
 Hooks carry sensitive live inputs and responses and provide no historical
 coverage. These observations confer no compatibility qualification.
+
+### Selected history imports
+
+The history import API accepts one absolute `path` and one `session` per
+`history_import`. Grant `read_history`, `register`, the session and a root
+containing that file. A protected Codex home can remain excluded from
+registration and removal. Only canonical rollout names under
+`sessions/YYYY/MM/DD` or `archived_sessions` qualify there. The live directory
+date must match the filename. The filename owner and first session header must
+match the selection. The registry directory, aliases through symbolic links and
+multiply linked files are excluded. This exception applies only to history
+import. No command discovers linked histories or opens a second source.
+
+One call consumes a bounded batch. Optional `physical` and `decoded` byte
+allowances each default to and cannot exceed 64 MiB. The JSONL record bound is
+1 MiB including its newline. Returned byte counts include read-ahead. `parsed`
+counts newly projected records. `boundary` counts confirmed complete lines and
+`position` counts their uncompressed bytes. The reader commits observations and
+the checkpoint together. A retry supersedes an abandoned import.
+`history_cancel` takes the session and the same rights and invalidates the
+outstanding batch without retracting previously committed events.
+
+- Unchanged completed files require a generation check and zero body bytes.
+  An unchanged partial plain file resumes at its confirmed offset.
+- After an append, archive move or replacement the reader checks the prior
+  prefix using a rolling digest over complete lines. For plain files,
+  `verifying` reports a separate `verified_position`. Repeat the same request.
+  The verification cursor belongs to that exact generation and decoder and
+  cannot advance the confirmed event boundary. If one line cannot fit,
+  `record_budget` requires larger byte allowances. An oversized line above the
+  record bound remains a gap.
+- Zstd retries decompress from the beginning and skip projection of verified
+  records. If the prefix and a new complete record cannot fit, `replay_limit`
+  preserves the previous checkpoint. Increase the allowance or explicitly
+  select a separately authorized plain representation. A compressed prefix
+  beyond the maximum cannot be resumed by repeating the request.
+- A divergent or shortened prefix reports `changed` and resets the active
+  cursor for a new explicit import. Old observations and range receipts survive.
+  Byte-identical event prefixes and paths share one observation within a scope.
+  Different prefixes remain distinct even when call IDs match. Original actors
+  remain unknown without independent evidence.
+
+Use `history_snapshot` with `read_history`, `observe`, the same project,
+session and granted roots. During an import it returns the last committed
+checkpoint and a running flag. Page events with `after` and request range
+receipts with `ranges_after` starting at zero. Use the respective returned
+continuations until null. The default limit is 20 and the maximum is 100.
+Snapshots read zero history bytes. Check coverage and gaps before independent
+session cleanup. A later import of a missing source reports `unavailable`.
+Removing the session does not remove minimal event links, source coordinates
+or prior gaps. Imports never restore a cleared project description and cannot
+establish a current file version or cleanup authority.
+
+A complete read describes the selected byte stream only. The snapshot reports
+`attribution` as `unverified` and keeps the recorded thread distinct from the
+unknown original actor. Absolute edit endpoints must be within the granted
+roots and outside protected service directories. An unauthorized endpoint
+withholds the entire edit, including its rename partner. Relative names remain
+unresolved. Returning an absolute endpoint rechecks aliases using filesystem
+metadata. If an alias makes a visible page unsafe, the reader refuses that page.
+Each retained range includes its gap count. Check `prior_incomplete` and earlier
+range receipts even when the newest generation is complete. Reimporting an
+unchanged complete generation leaves the existing range revision intact.

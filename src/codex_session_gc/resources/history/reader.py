@@ -50,6 +50,9 @@ class _Stream:
     limits: Limits
     cancelled: Callable[[], bool]
 
+    consume_record: Callable[[bytes, Report], None] | None = None
+    offset: int = 0
+
     def check(self) -> None:
         if self.cancelled():
             raise _StopError(Coverage.CANCELLED)
@@ -108,7 +111,10 @@ class _Stream:
                     raise _StopError(Coverage.RECORD_LIMIT)
                 pending.extend(part)
                 if part.endswith(b"\n"):
-                    decode.line(bytes(pending), self.report, source.providers)
+                    if self.consume_record is None:
+                        decode.line(bytes(pending), self.report, source.providers)
+                    else:
+                        self.consume_record(bytes(pending), self.report)
                     pending.clear()
         if pending or not self.report.boundary:
             raise _StopError(Coverage.TRUNCATED)
@@ -122,7 +128,11 @@ class _Stream:
             info = os.fstat(fd)
             if source.generation != _generation(info):
                 raise _StopError(Coverage.CHANGED)
-            self.consume(fd, info.st_size, source)
+            if self.offset:
+                if self.offset > info.st_size or source.path.suffix != ".jsonl":
+                    raise _StopError(Coverage.CHANGED)
+                os.lseek(fd, self.offset, os.SEEK_SET)
+            self.consume(fd, info.st_size - self.offset, source)
         finally:
             os.close(fd)
             if source.generation != _generation(source.path.lstat()):
@@ -133,9 +143,22 @@ def read_rollout(source: Selection | None, limits: Limits, cancelled: Callable[[
     """Read only the explicit selection. Withholding it never triggers discovery."""
     if source is None:
         return Report("", Coverage.DENIED)
-    report = Report(source.generation)
+    return read_records(source, limits, cancelled)
+
+
+def read_records(
+    source: Selection,
+    limits: Limits,
+    cancelled: Callable[[], bool],
+    *,
+    consume: Callable[[bytes, Report], None] | None = None,
+    resume: tuple[int, int] = (0, 0),
+) -> Report:
+    """Resume a verified plain prefix or stream complete records to a bounded consumer."""
+    offset, boundary = resume
+    report = Report(source.generation, boundary=boundary)
     try:
-        _Stream(report, limits, cancelled).read(source)
+        _Stream(report, limits, cancelled, consume, offset).read(source)
     except _StopError as stop:
         report.coverage = stop.coverage
     except OSError:

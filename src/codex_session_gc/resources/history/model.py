@@ -22,6 +22,9 @@ class Coverage(StrEnum):
     DECODED_LIMIT = auto()
     RECORD_LIMIT = auto()
     PAGE_LIMIT = auto()
+    REPLAY_LIMIT = auto()
+    RECORD_BUDGET = auto()
+    VERIFYING = auto()
     REPEATED_CURSOR = auto()
     CANCELLED = auto()
 
