@@ -2575,6 +2575,7 @@ dependencies = [
  "codex-utils-path-uri",
  "futures",
  "libc",
+ "libsqlite3-sys",
  "pulldown-cmark",
  "serde",
  "serde_json",

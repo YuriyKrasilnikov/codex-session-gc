@@ -1,0 +1,400 @@
+--- a/codex-rs/thread-store/Cargo.toml
++++ b/codex-rs/thread-store/Cargo.toml
+@@ -33,6 +33,7 @@
+ codex-utils-path-uri = { workspace = true }
+ futures = { workspace = true }
+ libc = { workspace = true }
++libsqlite3-sys = { workspace = true }
+ pulldown-cmark = { workspace = true }
+ serde = { workspace = true, features = ["derive"] }
+ serde_json = { workspace = true }
+--- /dev/null
++++ b/codex-rs/thread-store/src/local/bounded_cleanup/rollout_images/image_wal.rs
+@@ -0,0 +1,387 @@
++//! One never-queried SQLite connection holds the built-in Unix VFS locks.
++//! Only the independent SQLx connection reads the schema and ownership rows.
++use super::{Result, error, require};
++use libsqlite3_sys as ffi;
++use std::ffi::{CString, c_void};
++use std::fs::{File, OpenOptions};
++use std::os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt};
++use std::path::{Path, PathBuf};
++use std::ptr;
++
++struct Database(*mut ffi::sqlite3);
++
++impl Drop for Database {
++    fn drop(&mut self) {
++        if !self.0.is_null() {
++            // SAFETY: Sole owner of this opened handle, even on failed initialization.
++            // No statements, backups or blobs were ever created on it.
++            unsafe {
++                ffi::sqlite3_close(self.0);
++            }
++        }
++    }
++}
++
++struct Mapping {
++    db: Database,
++    file: *mut ffi::sqlite3_file,
++    methods: ffi::sqlite3_io_methods,
++    shared: bool,
++    mapped: bool,
++    checkpoint: bool,
++    writer: bool,
++}
++
++impl Mapping {
++    fn acquire(uri: &Path, paired: bool) -> Result<Self> {
++        let name = CString::new(uri.as_os_str().as_encoded_bytes()).map_err(error)?;
++        let access = if paired {
++            ffi::SQLITE_OPEN_READONLY
++        } else {
++            ffi::SQLITE_OPEN_READWRITE
++        };
++        let flags = access
++            | ffi::SQLITE_OPEN_URI
++            | ffi::SQLITE_OPEN_PRIVATECACHE
++            | ffi::SQLITE_OPEN_NOMUTEX
++            | ffi::SQLITE_OPEN_NOFOLLOW;
++        let mut db = Database(ptr::null_mut());
++        // SAFETY: Both strings are NUL-terminated and the output pointer lives through the call.
++        // The NOMUTEX handle is confined to this one synchronous owner thread.
++        let rc = unsafe { ffi::sqlite3_open_v2(name.as_ptr(), &mut db.0, flags, c"unix".as_ptr()) };
++        require(
++            rc == ffi::SQLITE_OK && !db.0.is_null(),
++            "cannot open rollout image VFS",
++        )?;
++        let mut file: *mut ffi::sqlite3_file = ptr::null_mut();
++        // SAFETY: FILE_POINTER takes sqlite3_file** for a live named database. SQLite owns
++        // the result until close. No detach, SQL, or concurrent use of this connection occurs.
++        let rc = unsafe {
++            ffi::sqlite3_file_control(
++                db.0,
++                c"main".as_ptr(),
++                ffi::SQLITE_FCNTL_FILE_POINTER,
++                (&raw mut file).cast(),
++            )
++        };
++        require(
++            rc == ffi::SQLITE_OK && !file.is_null(),
++            "missing rollout image file pointer",
++        )?;
++        // SAFETY: SQLite's built-in unix VFS returns a valid sqlite3_file with a static
++        // method table. Check its prefix before accessing the full pinned v3 layout.
++        let methods = unsafe { (*file).pMethods };
++        // SAFETY: iVersion is the first field of every non-null SQLite I/O table.
++        require(
++            !methods.is_null() && unsafe { (*methods).iVersion } == 3,
++            "unsupported rollout image VFS version",
++        )?;
++        // SAFETY: Pinned Unix v3 has the complete sqlite3_io_methods layout.
++        let methods = unsafe { *methods };
++        let lock = methods.xLock.ok_or("missing SQLite main lock")?;
++        let map = methods.xShmMap.ok_or("missing SQLite SHM mapping")?;
++        require(
++            methods.xUnlock.is_some()
++                && methods.xShmUnmap.is_some()
++                && methods.xShmBarrier.is_some()
++                && methods.xShmLock.is_some(),
++            "incomplete rollout image VFS",
++        )?;
++        let mut owner = Self {
++            db,
++            file,
++            methods,
++            shared: false,
++            mapped: false,
++            checkpoint: false,
++            writer: false,
++        };
++        // SAFETY: Live main file starts unlocked. A shared database lock precedes SHM access.
++        let rc = unsafe { lock(file, ffi::SQLITE_LOCK_SHARED) };
++        require(rc == ffi::SQLITE_OK, "rollout image main lock unavailable")?;
++        owner.shared = true;
++        if !paired {
++            // SAFETY: Unix permits upgrading SHARED to EXCLUSIVE. Failure can leave a
++            // PENDING lock, so release still performs xUnlock(NONE). No SQL runs here.
++            let rc = unsafe { lock(file, ffi::SQLITE_LOCK_EXCLUSIVE) };
++            require(rc == ffi::SQLITE_OK, "rollout image main database busy")?;
++            return Ok(owner);
++        }
++        let mut page: *mut c_void = ptr::null_mut();
++        owner.mapped = true;
++        // SAFETY: Standard SQLite WAL-index page zero, with extension disabled and valid
++        // pointer storage. Never dereference shared memory. Even failed maps get xShmUnmap.
++        let rc = unsafe { map(file, 0, 32768, 0, &mut page) };
++        require(
++            rc == ffi::SQLITE_READONLY && !page.is_null(),
++            "rollout image WAL has no live read-only mapping",
++        )?;
++        require(
++            owner.slot(1, ffi::SQLITE_SHM_LOCK),
++            "rollout image checkpoint busy",
++        )?;
++        owner.checkpoint = true;
++        require(
++            owner.slot(0, ffi::SQLITE_SHM_LOCK),
++            "rollout image writer busy",
++        )?;
++        owner.writer = true;
++        Ok(owner)
++    }
++
++    fn slot(&self, index: i32, operation: i32) -> bool {
++        let Some(lock) = self.methods.xShmLock else {
++            return false;
++        };
++        // SAFETY: This private method uses only single shared WAL slots 1 and 0 on the
++        // live mapped file. Release is conditional on each successful acquisition.
++        unsafe { lock(self.file, index, 1, ffi::SQLITE_SHM_SHARED | operation) == ffi::SQLITE_OK }
++    }
++
++    fn barrier(&self) -> Result<()> {
++        let barrier = self
++            .methods
++            .xShmBarrier
++            .ok_or("missing SQLite SHM barrier")?;
++        // SAFETY: Called only after successful mapping and before release on its owning thread.
++        unsafe { barrier(self.file) };
++        Ok(())
++    }
++
++    fn release(&mut self) -> bool {
++        let mut ok = true;
++        if std::mem::take(&mut self.writer) {
++            ok &= self.slot(0, ffi::SQLITE_SHM_UNLOCK);
++        }
++        if std::mem::take(&mut self.checkpoint) {
++            ok &= self.slot(1, ffi::SQLITE_SHM_UNLOCK);
++        }
++        if std::mem::take(&mut self.mapped)
++            && let Some(unmap) = self.methods.xShmUnmap
++        {
++            // SAFETY: Exactly one nondeleting unmap after a mapping attempt. Unix accepts
++            // a failed map with no attached shm object. The connection remains open.
++            ok &= unsafe { unmap(self.file, 0) == ffi::SQLITE_OK };
++        }
++        if std::mem::take(&mut self.shared)
++            && let Some(unlock) = self.methods.xUnlock
++        {
++            // SAFETY: The file remains live and held shared until this final transition.
++            ok &= unsafe { unlock(self.file, ffi::SQLITE_LOCK_NONE) == ffi::SQLITE_OK };
++        }
++        if !self.db.0.is_null() {
++            // SAFETY: All file operations finished. Transfer the sole handle to close.
++            let db = std::mem::replace(&mut self.db.0, ptr::null_mut());
++            ok &= unsafe { ffi::sqlite3_close(db) == ffi::SQLITE_OK };
++        }
++        ok
++    }
++}
++
++impl Drop for Mapping {
++    fn drop(&mut self) {
++        self.release();
++    }
++}
++
++struct Member {
++    path: PathBuf,
++    file: File,
++    identity: std::fs::Metadata,
++}
++
++impl Member {
++    fn open(path: PathBuf) -> Result<Self> {
++        let file = OpenOptions::new()
++            .read(true)
++            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
++            .open(&path)
++            .map_err(error)?;
++        let identity = file.metadata().map_err(error)?;
++        require(
++            identity.is_file() && identity.nlink() == 1 && identity.mode() & 0o077 == 0,
++            "unsafe rollout image member",
++        )?;
++        Ok(Self {
++            path,
++            file,
++            identity,
++        })
++    }
++    fn check(&self) -> Result<()> {
++        let current = std::fs::symlink_metadata(&self.path).map_err(error)?;
++        require(
++            current.is_file()
++                && current.dev() == self.identity.dev()
++                && current.ino() == self.identity.ino()
++                && current.nlink() == 1
++                && current.mode() == self.identity.mode()
++                && current.len() == self.identity.len()
++                && current.uid() == self.identity.uid()
++                && current.gid() == self.identity.gid(),
++            "rollout image member changed",
++        )
++    }
++    fn read<const N: usize>(&self, offset: u64) -> Result<[u8; N]> {
++        let mut data = [0; N];
++        self.file.read_exact_at(&mut data, offset).map_err(error)?;
++        Ok(data)
++    }
++}
++
++/// Drop the mapping before closing any manual descriptors. Closing a second file
++/// descriptor of the same inode releases process-wide POSIX locks on Linux.
++pub(super) struct Snapshot {
++    mapping: Mapping,
++    main: Member,
++    pair: Option<Pair>,
++    pub(super) uri: PathBuf,
++}
++
++struct Pair {
++    wal: Member,
++    shm: Member,
++    header: [u8; 48],
++}
++
++impl Snapshot {
++    pub(super) fn acquire(path: &Path, paired: bool) -> Result<Self> {
++        // SAFETY: The version query has no arguments and returns a process constant.
++        require(
++            unsafe { ffi::sqlite3_libversion_number() } == 3_054_001,
++            "unqualified SQLite image ABI",
++        )?;
++        let main = Member::open(path.to_path_buf())?;
++        let mut url = codex_utils_path_uri::PathUri::from_host_native_path(path)
++            .map_err(error)?
++            .to_url();
++        let mut pair = if paired {
++            let wal = Member::open(path.with_file_name("images_1.sqlite-wal"))?;
++            let shm = Member::open(path.with_file_name("images_1.sqlite-shm"))?;
++            require(
++                main.identity.uid() == wal.identity.uid()
++                    && main.identity.uid() == shm.identity.uid()
++                    && main.identity.gid() == wal.identity.gid()
++                    && main.identity.gid() == shm.identity.gid(),
++                "inconsistent rollout image ownership",
++            )?;
++            url.set_query(Some("mode=ro&readonly_shm=1"));
++            Some(Pair {
++                wal,
++                shm,
++                header: [0; 48],
++            })
++        } else {
++            None
++        };
++        // Declare the mapping last so early returns unmap before closing any member.
++        let mapping = Mapping::acquire(Path::new(url.as_str()), paired)?;
++        main.check()?;
++        if let Some(pair) = &mut pair {
++            pair.header = pair.index_header(&mapping)?;
++        } else {
++            // Only after exclusive main ownership rules out a competing SQLite writer
++            // and a second sidecar check succeeds is an immutable reader authorized.
++            check_closed(path)?;
++            url.set_query(Some("mode=ro&immutable=1"));
++        }
++        Ok(Self {
++            mapping,
++            main,
++            pair,
++            uri: PathBuf::from(url.as_str()),
++        })
++    }
++
++    pub(super) fn verify(&self, page_size: u32) -> Result<()> {
++        self.main.check()?;
++        if let Some(pair) = &self.pair {
++            pair.verify(&self.mapping, page_size)
++        } else {
++            check_closed(&self.main.path)
++        }
++    }
++
++    pub(super) fn close(mut self) -> Result<()> {
++        require(self.mapping.release(), "rollout image VFS release failed")
++    }
++}
++
++fn check_closed(path: &Path) -> Result<()> {
++    for suffix in ["-journal", "-wal", "-shm"] {
++        let sidecar = path.with_file_name(format!("{}{suffix}", super::FILENAME));
++        require(
++            super::optional_metadata(&sidecar)?.is_none(),
++            "rollout image sidecar appeared before publication",
++        )?;
++    }
++    Ok(())
++}
++
++impl Pair {
++    fn index_header(&self, mapping: &Mapping) -> Result<[u8; 48]> {
++        self.wal.check()?;
++        self.shm.check()?;
++        mapping.barrier()?;
++        let copies = self.shm.read::<96>(0)?;
++        let (first, second) = copies.split_at(48);
++        require(
++            first == second && first[..4] == 3_007_000u32.to_ne_bytes() && first[12] == 1,
++            "unpublished rollout image WAL index",
++        )?;
++        first.try_into().map_err(error)
++    }
++
++    fn verify(&self, mapping: &Mapping, page_size: u32) -> Result<()> {
++        let header = self.index_header(mapping)?;
++        require(header == self.header, "rollout image WAL index changed")?;
++        let encoded = u16::from_ne_bytes([header[14], header[15]]);
++        let size = if encoded == 1 {
++            65536
++        } else {
++            u32::from(encoded)
++        };
++        let frames = u32::from_ne_bytes(header[16..20].try_into().map_err(error)?);
++        let length = self.wal.identity.len();
++        if frames == 0 {
++            return require(
++                length == 0 && (size == 0 || size == page_size),
++                "unaccounted rollout image WAL tail",
++            );
++        }
++        require(
++            size == page_size && size.is_power_of_two() && (512..=65536).contains(&size),
++            "rollout image WAL page size differs from snapshot",
++        )?;
++        let stride = 24 + u64::from(size);
++        require(
++            length == 32 + stride * u64::from(frames),
++            "unaccounted rollout image WAL frames",
++        )?;
++        let wal = self.wal.read::<32>(0)?;
++        let last = self.wal.read::<24>(length - stride)?;
++        // Compare published copies only. SQLite remains responsible for checksumming.
++        for (frame, index) in last[16..24]
++            .chunks_exact(4)
++            .zip(header[24..32].chunks_exact(4))
++        {
++            require(
++                u32::from_be_bytes(frame.try_into().map_err(error)?)
++                    == u32::from_ne_bytes(index.try_into().map_err(error)?),
++                "rollout image final frame differs from the WAL index",
++            )?;
++        }
++        require(
++            matches!(&wal[..4], [0x37, 0x7f, 0x06, 0x82 | 0x83])
++                && last[..4] != [0; 4]
++                && last[4..8] != [0; 4]
++                && wal[4..8] == 3_007_000u32.to_be_bytes()
++                && wal[8..12] == size.to_be_bytes()
++                && wal[16..24] == header[32..40]
++                && last[8..16] == header[32..40]
++                && u32::from_be_bytes(last[4..8].try_into().map_err(error)?)
++                    == u32::from_ne_bytes(header[20..24].try_into().map_err(error)?),
++            "rollout image WAL publication differs from snapshot",
++        )
++    }
++}

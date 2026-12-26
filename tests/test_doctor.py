@@ -712,7 +712,7 @@ def test_coverage_late_lstat_result_is_unknown(
     path.touch()
     original = Path.lstat
     calls = 0
-    clock = iter((0.0, 2.0, 2.0))
+    clock = iter((0.0, 2.0))
 
     def late_lstat(candidate: Path) -> os.stat_result:
         nonlocal calls
@@ -722,7 +722,7 @@ def test_coverage_late_lstat_result_is_unknown(
         return original(candidate)
 
     monkeypatch.setattr(Path, "lstat", late_lstat)
-    monkeypatch.setattr(time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(time, "monotonic", lambda: next(clock, 2.0))
     item = observe_coverage(tmp_path, set(), 1.0).observations[0]
     _equal(calls, 1)
     _equal(item.presence, "unknown")

@@ -23,7 +23,7 @@ s = b.s
 def admission_case(name):
     with tempfile.TemporaryDirectory(prefix="gc-current-admission-") as temporary:
         manifest, unrelated, request, aid, uid, payload = b.prepare(
-            pathlib.Path(temporary), schema_version=59 if name == "schema59" else 61 if name == "schema61" else 62 if name == "schema62" else 64)
+            pathlib.Path(temporary), schema_version=59 if name == "schema59" else 61 if name == "schema61" else 62 if name == "schema62" else 64, history_version=11 if name.startswith("history-invalid-") else 10)
         home = pathlib.Path(manifest["home"])
         b.refresh(request)
         if name == "expanded-ownership":
@@ -73,6 +73,14 @@ def admission_case(name):
         elif name == "migration-checksum":
             with s.sqlite_context(home / "state_5.sqlite") as db:
                 db.execute("UPDATE _sqlx_migrations SET checksum=? WHERE version=62", (b"invalid",))
+        elif name.startswith("history-invalid-"):
+            with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+                if name == "history-invalid-column":
+                    db.execute("ALTER TABLE thread_history_projection_state RENAME COLUMN items_revision TO changed_revision")
+                elif name == "history-invalid-checksum":
+                    db.execute("UPDATE _sqlx_migrations SET checksum=? WHERE version=11", (b"invalid",))
+                elif name == "history-invalid-migration":
+                    db.execute("INSERT INTO _sqlx_migrations SELECT 12, description, installed_on, success, checksum, execution_time FROM _sqlx_migrations WHERE version=11")
         elif name == "unexpected-table":
             with s.sqlite_context(home / "state_5.sqlite") as db:
                 db.execute("CREATE TABLE unqualified(id TEXT)")
@@ -80,7 +88,7 @@ def admission_case(name):
         before_guards = set((home / "thread-writer-locks").iterdir())
         result = s.dispatch(request, aid, uid, payload)
         assert result["status"] == "refused", (name, result)
-        if name in ("schema59", "schema61", "schema62", "unexpected-table"):
+        if name in ("schema59", "schema61", "schema62", "unexpected-table") or name.startswith("history-invalid-"):
             assert "native database schema is not qualified" in result["detail"], result
         if name == "expanded-ownership":
             assert set(request["deletion_scope"]) == {manifest["main"], manifest["target"]}
@@ -137,16 +145,19 @@ def commit_unknown_case():
         return dict(case="real-commit-unknown", outcome=result, native_binary_sha256=s.NATIVE_DIGEST)
 
 
-def history_variant_case(version):
-    """Both complete reference endpoints admit the same bounded operation."""
+def history_variant_case(version, *, populate_revision=False):
+    """Each complete reference endpoint admits the same bounded operation."""
     with tempfile.TemporaryDirectory(prefix="gc-current-history-") as temporary:
         manifest, unrelated, request, aid, uid, payload = b.prepare(
             pathlib.Path(temporary), history_version=version)
         home = pathlib.Path(manifest["home"])
-        if version == 10:
+        if version >= 10:
             with s.sqlite_context(home / "thread_history_1.sqlite") as db:
                 db.execute("UPDATE thread_turns SET client_turn_id=? WHERE thread_id=?",
                            ("retained-client", unrelated["id"]))
+        if version == 11 and populate_revision:
+            with s.sqlite_context(home / "thread_history_1.sqlite") as db:
+                db.execute("UPDATE thread_history_projection_state SET items_revision=?, items_revision_byte_offset=? WHERE thread_id=?", ("fixture-revision", 123, unrelated["id"]))
         b.refresh(request)
         retained = s.owner_snapshot(request, unrelated["id"])
         result = s.dispatch(request, aid, uid, payload)
@@ -154,11 +165,31 @@ def history_variant_case(version):
         assert s.owner_snapshot(request, unrelated["id"]) == retained
         with s.connection(home / "thread_history_1.sqlite") as db:
             assert db.execute("SELECT MAX(version) FROM _sqlx_migrations").fetchone()[0] == version
-            if version == 10:
+            if version >= 10:
                 assert db.execute("SELECT client_turn_id FROM thread_turns WHERE thread_id=?",
                                   (unrelated["id"],)).fetchone() == ("retained-client",)
-        return dict(case=f"history-{version}", outcome=result,
+            if version == 11:
+                expected_revision = ("fixture-revision", 123) if populate_revision else (None, None)
+                assert db.execute("SELECT items_revision, items_revision_byte_offset FROM thread_history_projection_state WHERE thread_id=?", (unrelated["id"],)).fetchone() == expected_revision
+        return dict(case=f"history-{version}-populated" if populate_revision else f"history-{version}", outcome=result,
                     native_binary_sha256=s.NATIVE_DIGEST)
+
+
+
+def history_absent_case():
+    """An absent optional history database stays absent after cleanup."""
+    with tempfile.TemporaryDirectory(prefix="gc-current-history-absent-") as temporary:
+        manifest, unrelated, request, aid, uid, payload = b.prepare(pathlib.Path(temporary))
+        home = pathlib.Path(manifest["home"])
+        history = home / "thread_history_1.sqlite"
+        history.unlink()
+        b.refresh(request)
+        retained = s.owner_snapshot(request, unrelated["id"])
+        result = s.dispatch(request, aid, uid, payload)
+        assert result["status"] == "confirmed", result
+        assert not history.exists()
+        assert s.owner_snapshot(request, unrelated["id"]) == retained
+        return dict(case="history-absent", outcome=result, native_binary_sha256=s.NATIVE_DIGEST)
 
 
 def history_upgrade_case(*, add_selected_row):
@@ -220,14 +251,16 @@ def replay_case():
 
 if __name__ == "__main__":
     results = malformed_cases() + [replay_case(), commit_unknown_case(),
-                                  history_variant_case(9), history_variant_case(10),
+                                  history_absent_case(), history_variant_case(9), history_variant_case(10), history_variant_case(11),
+                                  history_variant_case(11, populate_revision=True),
+                                  b.run_case("paginated", history_version=11),
                                   history_upgrade_case(add_selected_row=False),
                                   history_upgrade_case(add_selected_row=True)]
     for result in results:
         print(json.dumps(result), flush=True)
     for name in ("wire1", "wire2", "wire3", "wire4", "wire5", "wire6", "wire8", "unknown-request-field",
                  "unknown-target-field", "missing-identity", "null-header", "schema59",
-                 "schema61", "schema62", "unexpected-table", "migration-checksum", "migration-success", "archive-integer", "selected-root-feedback", "selected-root-receipt", "expanded-ownership", "contracted-ownership",
+                 "schema61", "schema62", "history-invalid-column", "history-invalid-checksum", "history-invalid-migration", "unexpected-table", "migration-checksum", "migration-success", "archive-integer", "selected-root-feedback", "selected-root-receipt", "expanded-ownership", "contracted-ownership",
                  "duplicate-ownership", "wrong-deletion", "missing-root-guard", "leaf-as-root", "root-cycle"):
         result = admission_case(name)
         results.append(result)

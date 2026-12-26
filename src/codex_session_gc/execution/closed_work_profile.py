@@ -125,10 +125,12 @@ def _database(value: object) -> DatabaseContract:
     contract = DatabaseContract(
         DatabaseKind(_text(entry["kind"])), tuple(_variant(v) for v in variants)
     )
-    if contract.kind is DatabaseKind.HISTORY and {
-        max((row[0] for row in variant.migrations), default=0) for variant in contract.variants
-    } != {9, 10}:
-        raise ContractRefused("History requires the two qualified migration endpoints.")
+    if contract.kind is DatabaseKind.HISTORY:
+        endpoints = {
+            max((row[0] for row in variant.migrations), default=0) for variant in contract.variants
+        }
+        if endpoints not in ({9, 10}, {9, 10, 11}) or len(endpoints) != len(contract.variants):
+            raise ContractRefused("History requires the qualified migration endpoints.")
     return contract
 
 
