@@ -240,6 +240,73 @@ establish which revision is actually live before preparing another change.
 Verify the [installed client's exact-version lookup](compatibility.md#selecting-an-assessment)
 and compare the displayed distribution and target with the signed decision.
 
+### Resume a pending publication
+
+A push that introduces one unreleased build can finish preparation with
+**Admission pending**. The job exits unsuccessfully so the skipped signing
+and publishing jobs cannot be counted as delivery. Dispatch the main
+workflow with both `assembly_run_id` and `assembly_run_attempt` from the
+successful main push that qualified and attested that exact build. Check
+the candidate source, manifest and execution identities. A conflicting
+release, digest, workflow or signer attempt ends the attempt immediately.
+
+Retrieve evidence promptly. Preparation waits up to three minutes for a
+missing named artifact. The three-day retention policy limits the available
+time. The publisher uses the attempt start plus three days as a conservative
+cutoff and respects an earlier reported expiration. The stage preserves
+that deadline and the artifact ID. Before deployment the publisher checks
+the same artifact again. A later observation cannot extend the deadline.
+Retry with the same
+inputs only while the exact files and evidence are available. If either is
+lost, or build or verification inputs change, qualify a fresh assembly and
+obtain a new attestation. Never substitute another attempt's signature.
+
+### Check a Pages switch
+
+The workflow serializes switches. It checks the upload ID, name, run and
+source for up to three minutes. The same-run artifact client must then
+find the archive by its exact name. Each lookup has a one-minute limit.
+An empty result allows two more lookups after waits of 10 and 20 seconds.
+The downloaded archive must match the uploaded tar file byte for byte.
+The workflow rechecks main, release tags, the latest release and authenticated
+publication history immediately before a single deployment. A newer
+main commit supersedes the prepared source. Check the replacement run for
+delivery. Missing or contradictory metadata requires investigation.
+A successful lookup cannot guarantee the deployment action's next lookup.
+If deployment is ambiguous, inspect the actual site before retrying.
+
+Each deployment includes the last successful generation at its original
+paths. The publisher also retains earlier generations for 30 minutes after
+the **successor's** readback job completed. It retrieves the successor's
+attempt-specific stage while needed and verifies the retained catalogs and
+their signatures. Equal catalog revisions can share a snapshot but each
+signing attempt has its own signature. Records stay at their immutable
+source commits. Missing history or more than twelve required predecessors
+stops publication. Wait for the interval to pass and recheck the site.
+Spacing every switch by the full interval would delay rapid corrections.
+
+One observed cache lifetime was 600 seconds. The default client acquisition
+deadline is 120 seconds. The supported interval allows 20 minutes of
+pointer skew, two minutes for an outstanding default fetch and eight minutes
+of margin. This is an operating bound. A single edge observation cannot
+guarantee propagation across all caches or cover arbitrary client timeouts.
+One local rehearsal took 14.98 seconds for three switches, cached client
+checks, an explicit update and refusal cases. It used an installed wheel,
+synthetic releases, local verifier responses and simulated waits. Two
+signatures covered one revision. This observation tests the client path
+within the default budget. It cannot establish live CDN behavior.
+
+Readback allows up to 15 minutes for missing Pages objects, a retained
+pointer or a known previous badge or compatibility page. An authenticated
+pointer from a failed attempt can also signal a delayed switch. Only the
+exact new pointer and views can complete readback. Check the snapshots,
+signatures and records for every retained generation. A mixed signature
+or unknown bytes fail immediately. A signed failed attempt can raise the minimum revision, but
+only a successful publication admits consumers. Clients can report pending
+until the publishing job succeeds. After success, run the installed client's
+check, update and restart with the intended version. An unavailable check
+must leave the previous explicit selection intact.
+
 ### Correct or withdraw a decision
 
 To correct an assessment, qualify the revised claim and reference its new
