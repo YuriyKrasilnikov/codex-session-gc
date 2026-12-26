@@ -6,7 +6,8 @@ on hold while the result is uncertain.
 
 | Symptom | Start here | Evidence to preserve |
 | --- | --- | --- |
-| CLI, terminal or MCP cleanup stopped responding | [Cleanup](#cleanup) | Receipt path, operation UUID, original installation and report |
+| Project file cleanup lost its reply | [Project resource attempts](#project-resource-attempts) | Registry, operation ID and control of the affected outputs |
+| Session cleanup stopped responding | [Cleanup](#cleanup) | Receipt path, operation UUID, original installation and report |
 | The launcher may have switched versions | [Installer activation](#installer-activation) | Installation UUID, application and bin directories, verified installer |
 | A support check or update failed | [Compatibility update](#compatibility-update) | Installation UUID, selected record and verification context |
 | A Keep response was lost | [Inspect marks](cleanup.md#protect-a-history-with-keep) | Selected home and exact history ID |
@@ -78,6 +79,25 @@ It records an observed terminal state without repeating or reversing the switch.
 
 A completed stage with no activation intent is a separate case. Follow the
 [activation steps](install.md#activate-the-release) for that staged ID.
+
+### Return to an earlier installation
+
+For a reversible client switch, keep a separately verified installation with
+its own application and bin directories. Record both absolute launcher paths,
+installation IDs and MCP commands. Resolve any outstanding activation first.
+Stop submitting cleanup, then select the earlier launcher and reconnect with
+its matching MCP command. Verify the CLI version and the responding server.
+Return to the newer version by selecting its original paths and reconnecting.
+
+This changes the client only. Preserve the registry, Keep decisions and
+receipts. GC 0.11.0 introduces resource registry format 1. GC 0.10.0 has
+no resource commands and cannot manage that registry. A client that
+encounters an unknown registry format refuses writes. Use a matching
+client to inspect prior operations.
+Do not overwrite a managed link, replay a recorded activation or restore an
+old database over a newer one. If activation ended as `not_activated`, the
+previous launcher remains selected. Use fresh installation and bin directories
+for a new independent installation.
 
 ## Compatibility update
 
@@ -271,6 +291,11 @@ consumers while unresolved receipts depend on them; inspect those receipts using
 their original consumer as described above.
 
 ## Project resource attempts
+
+Keep the job's outputs and their parent directories under project control.
+Press **Y** in `resources ui` and enter the saved operation ID, or
+[check status by CLI or MCP](cleanup.md#recover-a-lost-result). Use the
+same registry. A session receipt cannot answer a project file request.
 
 Keep the operation ID when a cleanup reply is lost. Read status under a
 current project grant. Never resubmit to find out what happened. Status uses

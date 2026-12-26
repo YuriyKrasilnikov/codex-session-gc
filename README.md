@@ -46,6 +46,19 @@ a lower bound.
 Even a complete total cannot predict how much space cleanup will free.
 [Read the storage report](docs/cleanup.md#inspect-disk-usage).
 
+## Review project files
+
+Track build outputs separately from Codex histories. A project can
+[register a group of files](docs/getting-started.md#register-project-files),
+see which tasks use them and protect a shared report. Start with
+[read-only review](docs/getting-started.md#review-registered-files).
+This works without a Codex home or native helper.
+
+The project decides which outputs it can release. Only consider
+[removing finished outputs](docs/cleanup.md#finished-build-outputs)
+when the project controls writes and name reuse through completion.
+Deleting a session never authorizes removal of its outputs.
+
 ## What stays and why
 
 If a conversation needs an earlier history, the preview identifies the
@@ -95,7 +108,7 @@ without posting session data. [Report vulnerabilities privately](https://github.
 
 All three interfaces share one [cleanup contract](docs/contract.md).
 To [run from source](docs/install.md#source-checkout), install the locked
-dependencies. Cleanup also needs a [matching native helper](native/README.md).
+dependencies. Session cleanup also needs a [matching native helper](native/README.md).
 See the [architecture](docs/architecture.md) for how the components fit
 together and the [contributor guide](https://github.com/YuriyKrasilnikov/codex-session-gc/blob/main/CONTRIBUTING.md) for testing.
 

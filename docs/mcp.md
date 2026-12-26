@@ -179,6 +179,12 @@ cannot initialize the registry or choose another launch identity through a
 tool call. Session cleanup access supplies no resource rights. History
 access and removal each require a separate grant.
 
+Resource results can include project names, paths, session IDs, task labels
+and decisions. Check where the client sends or logs them. Use a separate
+observer grant when a client only needs review. Check `query_fields` and
+`query_options` for available projections, filters and ordering. The
+`fields` list describes registry lookups.
+
 Every tool takes one `data` object. Its contents match the JSON supplied to
 the corresponding CLI action. For example, call `resource_lookup` with
 `{"data":{"group_id":"GROUP_ID","limit":10}}`.
@@ -186,6 +192,8 @@ the corresponding CLI action. For example, call `resource_lookup` with
 | Right | Tools | Request fields in `data` |
 | --- | --- | --- |
 | Any current grant | `resource_discover` | Empty object |
+| `observe` | `resource_scan` | Up to 100 `paths` or one `directory` with optional `limit` |
+| `observe` | `resource_query` | Optional `filters`, `sort`, `direction`, `fields` or `group_by`, `limit`, `cursor` |
 | `observe` | `resource_lookup` | Exactly one of `group_id`, `version_id`, `resource_id` |
 | `observe` | `resource_events` | `version_id` |
 | `observe` | `resource_due` | `before` as a timestamp with a time zone |
@@ -193,7 +201,7 @@ the corresponding CLI action. For example, call `resource_lookup` with
 | `register` | `resource_complete` | `group_id`, `request_key` |
 | Depends on decision | `resource_decide` | `request_key`, `decision`, `version_id` or supported `group_id`, plus fields below |
 
-For each observation tool, optionally supply `limit` from 1 to 100. Repeat
+For queries, lookups, events and due reviews, optionally supply `limit` from 1 to 100. Repeat
 the same query and limit with the returned `cursor` until it is null. Start
 over if the cursor is no longer available. A lookup with `more` set shows a
 partial relationship list. For all currently visible links call `resource_lookup`
@@ -202,6 +210,28 @@ Repeat with the returned cursor. The events list describes changes and can
 omit an incoming relationship. A null `cycle` means the traversal stopped
 before it could establish whether a cycle exists. It grants no permission
 to remove a file.
+
+### History, maintenance and cleanup
+
+| Rights required together | Tools | Request fields in `data` |
+| --- | --- | --- |
+| `read_history`, `register` | `resource_history_import` | `session`, absolute `path`, optional `physical` and `decoded` byte limits |
+| `read_history`, `register` | `resource_history_cancel` | `session` |
+| `read_history`, `observe` | `resource_history_snapshot` | `session`, optional `after`, `ranges_after` and `limit` |
+| `observe`, `administer` | `resource_maintenance_usage`, `resource_maintenance_preview`, `resource_maintenance_apply` | [Maintenance inputs](cleanup.md#registry-maintenance) |
+| `observe` | `resource_plan` | `group_id` and optional `read_budget_bytes`, or `plan_id` for further pages |
+| `observe`, `remove`, `finished_outputs` | `resource_confirm` | `plan_id`, `digest`, fresh `operation_id`, `confirm` set to true |
+| `observe` | `resource_status` | Original `operation_id` |
+| `observe`, `administer`, `finished_outputs` | `resource_reconcile` | `operation_id`, zero-based `index`, `version_id` |
+
+History tools also require a [permitted session](getting-started.md#optional-history-evidence).
+For plans and status, pass `next_offset` back as `offset` until null.
+[Check the job and review all pages](cleanup.md#finished-build-outputs)
+before confirmation. **Confirmation authorizes all eligible names.**
+Save the operation ID before calling. If the connection drops, use
+`resource_status` with that ID. No MCP Tasks extension is required.
+
+### Project decisions
 
 | Right | Decisions | Additional fields |
 | --- | --- | --- |

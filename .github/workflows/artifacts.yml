@@ -470,7 +470,7 @@ jobs:
           unset PYTHONPATH
           cd "$GC_CI_ROOT/installed-tests"
           "$GC_CI_ROOT/installed-venv/bin/python" -c 'import codex_session_gc, sys; from pathlib import Path; source = Path(codex_session_gc.__file__).resolve(); print(source); assert source.is_relative_to(Path(sys.prefix).resolve())'
-          "$GC_CI_ROOT/installed-venv/bin/python" ci_pytest.py tests/test_doctor.py tests/test_closed_work_cli.py tests/test_closed_work_execution_cli.py tests/test_textual_console.py tests/test_mcp_server.py tests/test_mcp_native.py tests/test_mcp_disconnect.py tests/test_mixed_native.py --basetemp "$GC_CI_ROOT/installed-homes" -o "cache_dir=$GC_CI_ROOT/installed-cache" --junitxml "$GC_CI_ROOT/installed.xml"
+          "$GC_CI_ROOT/installed-venv/bin/python" ci_pytest.py tests/test_doctor.py tests/test_installed_resources.py tests/test_closed_work_cli.py tests/test_closed_work_execution_cli.py tests/test_textual_console.py tests/test_mcp_server.py tests/test_mcp_native.py tests/test_mcp_disconnect.py tests/test_mixed_native.py --basetemp "$GC_CI_ROOT/installed-homes" -o "cache_dir=$GC_CI_ROOT/installed-cache" --junitxml "$GC_CI_ROOT/installed.xml"
       - name: Archive only verified release outputs
         run: |
           set -eu

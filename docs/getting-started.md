@@ -179,3 +179,62 @@ echo '{"version_id":"VERSION_ID"}' | "$GC" resources events --registry "$DB" --a
 
 See [resource tools](mcp.md#resource-tools) for the shared request fields and
 [registry storage](contract.md#shared-resource-registry) for restart behavior.
+
+## Review registered files
+
+Give a reviewer access to the output directory. The reviewer can inspect
+records and save a plan. This grant cannot change Keep or remove files.
+
+```sh
+"$GC" resources grant --registry "$DB" --actor reviewer --project atlas \
+  --root /work/atlas/out --right observe
+echo '{"filters":{"task":"build"},"sort":"size","direction":"desc","limit":10}' |
+  "$GC" resources query --registry "$DB" --actor reviewer
+"$GC" resources ui --registry "$DB" --actor reviewer
+```
+
+1. Press **Enter** on a group to browse. Use **/** to filter, for example
+   `task=build`. Press **I** for totals and **F1** for offline help.
+2. On a version, use **A** for claims and names, **L** for uses and
+   dependencies, **E** for events and **T** for related work. **Esc** returns.
+3. On the Groups list, **Space** selects one whole completed group,
+   including versions outside the filter. Press **G** for the full selection
+   and **N** or **P** to page. **R** refreshes stale results. **X** clears
+   the selection. **D** offers group decisions only when authorized.
+4. Use **F** for a current file or **K** for a directory. Compare the
+   observed version with the registration. A reused name can refer to a
+   different file. [Check coverage gaps](cleanup.md#reviewing-project-files).
+
+The query ranks visible records before paging. For totals by task add
+`"group_by":"task"` to the request. A version can belong to several tasks.
+Use the overall total to avoid counting it twice. Tags and purpose express
+the project's own classifications. Unknown last use does not imply inactivity.
+A review date is a reminder, never automatic permission to remove a file.
+
+## Optional history evidence
+
+Skip this step for a supplied manifest. To investigate older work, choose a
+specific session and an absolute rollout path. For example, suppose the
+operator included `--service-root /work/codex` at initialization. Grant a
+separate actor access to the selected session directory and the outputs.
+Replace `SESSION_ID` and `ROLLOUT_PATH` with the actual ID and absolute path.
+
+```sh
+"$GC" resources grant --registry "$DB" --actor historian --project atlas \
+  --root /work/atlas/out --root /work/codex/sessions --session SESSION_ID \
+  --right observe --right read_history --right register
+echo '{"session":"SESSION_ID","path":"ROLLOUT_PATH"}' |
+  "$GC" resources history_import --registry "$DB" --actor historian
+echo '{"session":"SESSION_ID"}' |
+  "$GC" resources history_snapshot --registry "$DB" --actor historian
+```
+
+Within protected session storage, use the canonical dated rollout for that
+ID or grant the matching archive directory for an archived rollout. Keep
+the same project, session and root set to retrieve saved evidence. Inspect
+`coverage`, `gaps` and any `recovery` guidance before continuing. Import
+reads history bodies. Snapshot queries and **H** in the resource UI read
+committed observations. Reported edits can be incomplete or unattributed.
+They establish neither current file identity nor ownership. Keep paths,
+session IDs and the registry private. Removing a history leaves the saved
+observations in the registry.

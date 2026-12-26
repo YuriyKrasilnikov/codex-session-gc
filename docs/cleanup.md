@@ -283,7 +283,7 @@ Keep marks in the matched native helper.
 ## Finished build outputs
 
 A project can remove selected regular files from a completed job through
-`resources` or MCP. It needs a registry and an operator who controls the job
+the resource CLI, terminal or MCP. It needs a registry and an operator who controls the job
 until the final outcome, including after a disconnect. Review and removal
 work without a Codex home, session access or historical import.
 
@@ -368,6 +368,16 @@ before unlinking one name relative to the verified directory. New protections
 or a changed binding can only reduce the selection. A confirmed removal blocks
 later use of that generation. The receipt reports the name count, remaining
 links and prior allocation in 512-byte blocks. Recovered bytes are unknown.
+
+### Confirm from the terminal
+
+Open `"$GC" resources ui --registry "$DB" --actor cleaner`. Press **Space**
+on the completed group, **G** for the full selection and **M** for a plan.
+Review every page with **N** and **P**. **Esc** leaves an unsubmitted plan.
+With removal rights and eligible names, **C** opens a separate prompt.
+Save the displayed operation ID first. Only if the project approves every
+eligible name and maintains control of the job, type the exact displayed
+phrase, such as `REMOVE 2`, and submit. This action is irreversible.
 
 ### Recover a lost result
 
@@ -465,8 +475,15 @@ behavior on another filesystem.
 
 ## Reviewing project files
 
-The inventory library can observe an explicit manifest without a Codex home
-or history scan. A directory request examines a bounded number of direct
+Use [the reviewer grant](getting-started.md#review-registered-files) to inspect
+up to 100 absolute names or one directory without registering anything.
+
+```sh
+echo '{"paths":["/work/atlas/out/report"]}' | "$GC" resources scan --registry "$DB" --actor reviewer
+echo '{"directory":"/work/atlas/out","limit":25}' | "$GC" resources scan --registry "$DB" --actor reviewer
+```
+
+Inspect `items`, `totals` and `gaps`. A directory request examines a bounded number of direct
 entries. Service locations and unresolved aliases are withheld. A coverage
 gap can mean an inaccessible directory, an unverified link or an incomplete
 listing. Only a confirmed absence establishes that a name was missing.
@@ -523,8 +540,11 @@ bytes are unavailable even for an administrator. Each receipt retains a
 
 The application samples sidecar growth before commit. Exact temporary peak
 is unavailable. Logical removal does not guarantee space recovery or physical
-erasure. Old readers, journals, WAL frames, backups, external logs, manifests,
-previous responses and unrelated fields can retain copies.
+erasure. Even after every visible row is clear and the indexes have been
+rebuilt, fragments can remain inside the main SQLite file. Old readers,
+journals, WAL frames, backups, external logs, manifests, previous responses
+and unrelated fields can also retain copies. Keep sensitive content out of
+purpose descriptions.
 
 ### When maintenance stops
 

@@ -34,6 +34,18 @@ guide, which may describe a newer version.
 - [Find large projects and rank closed ordinary agents](cleanup.md#read-a-project-ranking).
 - [Investigate missing files and storage dependencies](cleanup.md#inspect-disk-usage).
 
+## Project files
+
+- [Register build outputs](getting-started.md#register-project-files) and
+  [review a group by keyboard or CLI](getting-started.md#review-registered-files).
+- [Inspect current files](cleanup.md#reviewing-project-files) or
+  [import selected history](getting-started.md#optional-history-evidence).
+- [Choose resource tools and permissions](mcp.md#resource-tools).
+- [Check the conditions for removal](cleanup.md#before-granting-removal),
+  [review a plan](cleanup.md#review-and-confirm) or
+  [recover a project operation](recovery.md#project-resource-attempts).
+- [Measure registry storage and manage descriptions](cleanup.md#registry-maintenance).
+
 ## Before cleanup
 
 - [Protect a history with Keep](cleanup.md#protect-a-history-with-keep).

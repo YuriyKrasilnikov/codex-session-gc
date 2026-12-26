@@ -26,17 +26,16 @@
     },
     {
       "description": "This assessment cannot authenticate the installed producer, establish current quiescence or authorize a cleanup operation."
-    }
-  ],
-  "coverage_complete": false,
-  "coverage_gaps": [
-    {
-      "description": "Independent review of the bounded source comparison and execution evidence is outstanding."
     },
     {
-      "description": "The exact hosted candidate and installed application require separate checks against this producer and execution profile."
+      "description": "Coverage is limited to the stated producer workflows and the exact helper, native inputs and raw profile. The comparison does not prove source equivalence. No general guarantee covers arbitrary corruption, persistent client connections or interruptions after an effect."
+    },
+    {
+      "description": "Stock image ownership observations are confined to V2 paginated history. Stock path repair was observed only for legacy history. Paginated history with a missing source required restoration of the original path in the test setup."
     }
   ],
+  "coverage_complete": true,
+  "coverage_gaps": [],
   "execution": {
     "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
     "native_inputs_sha256": "3d7de43f305a163bdb2aa8c9c33cb43c4a699111bc427bcc9aec26e68efdd05b",
@@ -44,12 +43,15 @@
   },
   "record_version": 1,
   "report_sha256": "3ec79537b61efb921009d70bd4ccd80e3d83a8f62477f39dc1b2d2e413b76966",
-  "review": null,
+  "review": {
+    "scope": "Stock Codex CLI 0.180.0 on Ubuntu 26.04 LTS x86_64 with glibc 2.43. Remove only the selected stopped child of a persistent local parent after archive and unarchive, once writer activity and metadata and reference publication have finished. Observed parent and child pairs were V1 legacy with a paginated child, V2 legacy with a legacy child and V2 paginated with a paginated child. No affected history may own rollout images.",
+    "source": "Independent review of pinned producer and execution identities, local storage cases and the observed stopped-child workflows. Hosted stock cases repeated the three configurations. The source comparison alone remains inconclusive."
+  },
   "source_origin": {
-    "scope": "Selected technically stopped persistent local stock Codex CLI 0.180.0 child sessions in V1 legacy, V2 legacy and V2 paginated parent configurations on Ubuntu 26.04 LTS x86_64 with glibc 2.43. Require completed publication of metadata and references, verified writer stoppage and no affected rollout image owner.",
+    "scope": "Stock Codex CLI 0.180.0 on Ubuntu 26.04 LTS x86_64 with glibc 2.43. Remove only the selected stopped child of a persistent local parent after archive and unarchive, once writer activity and metadata and reference publication have finished. Observed parent and child pairs were V1 legacy with a paginated child, V2 legacy with a legacy child and V2 paginated with a paginated child. No affected history may own rollout images.",
     "source": "https://github.com/openai/codex/tree/cc8ab2ea5654c15673ca3095fee461c88429a0c3"
   },
-  "status": "review_required",
+  "status": "supported_within_scope",
   "target": {
     "observed_binary_sha256": "046cfe6da4cb02263537141873d63f8a7b457062aabc4a47d99a08c37ccec51b",
     "repository": "openai/codex",
@@ -93,7 +95,47 @@
     },
     {
       "reference": "archive-restoration:sha256:711fd290d8e1112e23479229eb0ce19293fb622119968677b40f19217476c917",
-      "scope": "Stock 0.179.0 and 0.180.0 transition observations with archive restoration and writer checks in both orders. Stale plans, changed SQL pointers and replacement files were refused. These observations give no separate support decision for 0.179.0."
+      "scope": "Stock 0.179.0 and 0.180.0 transition probes. The guard-first case used a fixture. Stock path repair was observed for legacy history only. Stale plans, changed SQL pointers and competing representations were refused. No 0.179.0 support decision follows."
+    },
+    {
+      "reference": "retained-parent-ordering:sha256:e2eaa1079145de2cd3fa28af81dca78a222b3a5c1ab26d36cf0c8d02ca1ff994",
+      "scope": "With stock holding the legacy parent writer guard first, the production helper refused. The reverse ordering used a distinct fault-test binary and ended in refusal."
+    },
+    {
+      "reference": "stopped-legacy-parent:sha256:57c17b2c457357b737647c47a8e17c3eca7a97034a606e29569ae9c2bf5cc503",
+      "scope": "The production helper refused a stale retained legacy parent without changing the selected child or parent. A subsequent stock read succeeded."
+    },
+    {
+      "reference": "stopped-paginated-parent:sha256:eb858fc0b337e5d16a6232ad1577f8ef7e9addbe6b4fe0ce72be791a7e2867e7",
+      "scope": "The production helper refused a stale paginated parent. Stock reads reported missing lineage before and after refusal. Reading succeeded after the test restored the original path."
+    },
+    {
+      "reference": "stock-image-open-wal:sha256:adabbafc4879cdf062dcc70bc6028fd37e8b79661151ea45a898ffad5d86ac84",
+      "scope": "Stock V2 paginated with an open write-ahead log. The production helper confirmed cleanup for unrelated ownership and refused affected ownership."
+    },
+    {
+      "reference": "stock-image-checkpoint:sha256:b626f57cf7da72acb53f75c49ca07b2eae8c46ecbdeabd4931636cc5ebc44d87",
+      "scope": "Stock V2 paginated after a controlled SQLite 3.54.1 truncate checkpoint. Unrelated ownership allowed cleanup and affected ownership blocked it."
+    },
+    {
+      "reference": "stock-image-related:sha256:5d544799b7f240fb767122b33db646aabe2526717ad39eacbd1910d7573b191d",
+      "scope": "An additional stock V2 paginated run with affected ownership refused cleanup, preserving the selected child."
+    },
+    {
+      "reference": "stock-image-busy:sha256:d0f6fd885007f1f619a709236c00c43f138c1c5088e7327bbefe209ee76def34",
+      "scope": "Stock V2 paginated with unrelated owners. A separate SQLite 3.54.1 writer held an image transaction. The production helper refused while busy. After rollback a fresh operation was confirmed for the same selection."
+    },
+    {
+      "reference": "hosted-0.180.0-v1-legacy:sha256:c51617e0c66eb3ebc9b85fd8a38623aa8b7c55201e3068807256989baa2445ff",
+      "scope": "Stock Codex CLI 0.180.0 on Ubuntu 26.04 x86_64 with a scripted local provider. The V1 legacy parent had a paginated child. The production helper refused active work and removed only the selected stopped child after archive and unarchive. Parent resume and an independent turn succeeded."
+    },
+    {
+      "reference": "hosted-0.180.0-v2-legacy:sha256:b9cf5daeb437c1fa33e7b5d004c4a27a96abddd35b40993bed08eb19997e5764",
+      "scope": "Stock Codex CLI 0.180.0 on Ubuntu 26.04 x86_64 with a scripted local provider. The V2 legacy parent had a legacy child. The production helper refused active work and removed only the selected stopped child after archive and unarchive. Parent resume and an independent turn succeeded."
+    },
+    {
+      "reference": "hosted-0.180.0-v2-paginated:sha256:5475a8e1d7238c2c73fef9c6653a149c8cb0f5c3df8ad63bd17df673052868b9",
+      "scope": "Stock Codex CLI 0.180.0 on Ubuntu 26.04 x86_64 with a scripted local provider. The V2 paginated parent had a paginated child. The production helper refused active work and removed only the selected stopped child after archive and unarchive. Parent resume and an independent turn succeeded."
     }
   ]
 }
