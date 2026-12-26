@@ -26,15 +26,15 @@ from codex_session_gc.compatibility.discovery import (
 from codex_session_gc.compatibility.intake import (
     check_catalog,
     read_catalog_assessment,
-    verify_catalog,
 )
 from codex_session_gc.compatibility.store import (
     ChannelMutation,
     SupportStoreError,
+    observe_catalog,
     read_channel,
     read_selection,
 )
-from codex_session_gc.compatibility.verification import inspect_catalog_attempt
+from codex_session_gc.compatibility.verification import inspect_catalog_attempt, verify_catalog
 from codex_session_gc.installation.provenance import (
     CATALOG_SIGNER_WORKFLOW,
     PREDICATE_TYPE,
@@ -51,6 +51,9 @@ from tests.test_support_update import _channel_responses, _installed_catalog, _q
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+    from codex_session_gc.compatibility.store import ChannelToken
+    from codex_session_gc.installation.activation import SupportContext
 
 
 def _setup(
@@ -197,8 +200,9 @@ def test_invalid_target_fails_before_network(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("repository_id", ["1432041493", "wrong"])
+@pytest.mark.parametrize("invocation", [None, (51, 2), (51, 1), (52, 2)])
 def test_supplied_assembly_policy_binds_verified_project_identity(
-    tmp_path: Path, repository_id: str
+    tmp_path: Path, repository_id: str, invocation: tuple[int, int] | None
 ) -> None:
     """The fixed assembly policy verifies its bundle and numeric certificate identity."""
     transport, verifier = _setup(
@@ -217,9 +221,9 @@ def test_supplied_assembly_policy_binds_verified_project_identity(
             transport.responses[f"{PAGES_BASE}publications/51/2/catalog.sigstore.json"]
         )
         verification = SuppliedAssemblyVerification(
-            publication.catalog, publication.bundle, publication.source
+            publication.catalog, publication.bundle, publication.source, invocation
         )
-        if repository_id == "wrong":
+        if repository_id == "wrong" or invocation not in (None, (51, 2)):
             with pytest.raises(ProvenanceRefusalError):
                 await verify_supplied_assembly(
                     artifact, bundle, verification, trusted_gh=verifier, seconds=10
@@ -238,7 +242,6 @@ def _pause_channel(
     monkeypatch: pytest.MonkeyPatch, phase: str
 ) -> tuple[threading.Event, threading.Event]:
     started, finish = threading.Event(), threading.Event()
-    original = intake.observe_catalog
 
     def block() -> None:
         started.set()
@@ -246,10 +249,15 @@ def _pause_channel(
             msg = "Timed out waiting for cancellation control"
             raise TimeoutError(msg)
 
-    def observe(*args: object) -> ChannelMutation:
+    def observe(
+        context: SupportContext,
+        verified: discovery.VerifiedCatalog,
+        head: ChannelToken,
+        cancellation: threading.Event | None = None,
+    ) -> ChannelMutation:
         if phase == "before":
             block()
-        result = original(*args)
+        result = observe_catalog(context, verified, head, cancellation)
         if phase != "before":
             block()
         if phase == "unknown":
