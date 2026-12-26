@@ -4,6 +4,8 @@
 [Inspect](#inspect-a-project) · [Explain](#explain-a-code) ·
 [Review](#review-an-operation) · [Recover](#recover-a-lost-response)
 
+For a project registry alone, use [resource tools](#resource-tools).
+
 ## Choose access
 
 Start the server with `--read-only` to inspect storage, preview an exact
@@ -156,3 +158,63 @@ Looking up `reconcile` with `explain` never performs that step.
 **Never repeat deletion to test the result.** If the server is gone,
 keep the receipt and use the
 [original consumer](recovery.md#cleanup).
+
+## Resource tools
+
+After [creating a registry and a grant](getting-started.md#register-project-files),
+configure a separate stdio launch with the operator's absolute executable and
+database paths. No Codex home, session helper or MCP Tasks negotiation is
+required.
+
+```sh
+/absolute/release/venv/bin/codex-session-gc resources mcp \
+  --registry /absolute/atlas-state/resources.sqlite --actor builder
+```
+
+Call `resource_discover` with `{"data":{}}`. Check `rights`, `actions`,
+`decisions`, `fields`, `source_quality` and `fact_kinds` before sending a
+request. Only tools available at launch are listed. Each operation checks
+the grant again. Reconnect after the operator changes a grant. The client
+cannot initialize the registry or choose another launch identity through a
+tool call. Session cleanup access supplies no resource rights. History
+access and removal each require a separate grant.
+
+Every tool takes one `data` object. Its contents match the JSON supplied to
+the corresponding CLI action. For example, call `resource_lookup` with
+`{"data":{"group_id":"GROUP_ID","limit":10}}`.
+
+| Right | Tools | Request fields in `data` |
+| --- | --- | --- |
+| Any current grant | `resource_discover` | Empty object |
+| `observe` | `resource_lookup` | Exactly one of `group_id`, `version_id`, `resource_id` |
+| `observe` | `resource_events` | `version_id` |
+| `observe` | `resource_due` | `before` as a timestamp with a time zone |
+| `register` | `resource_register` | [Manifest fields](getting-started.md#register-project-files), optionally `session`, `participant` and `call` per item |
+| `register` | `resource_complete` | `group_id`, `request_key` |
+| Depends on decision | `resource_decide` | `request_key`, `decision`, `version_id` or supported `group_id`, plus fields below |
+
+For each observation tool, optionally supply `limit` from 1 to 100. Repeat
+the same query and limit with the returned `cursor` until it is null. Start
+over if the cursor is no longer available. A lookup with `more` set shows a
+partial relationship list. For all currently visible links call `resource_lookup`
+with `version_id`, `relationships: true` and a page limit inside `data`.
+Repeat with the returned cursor. The events list describes changes and can
+omit an incoming relationship. A null `cycle` means the traversal stopped
+before it could establish whether a cycle exists. It grants no permission
+to remove a file.
+
+| Right | Decisions | Additional fields |
+| --- | --- | --- |
+| `register` | `annotate` | `purpose`, `tags` or both |
+| `register` | `fact` | `kind`, `source` (`intent`, `tool_result`, `claim` or `observation`), optionally `occurred_at`, `session`, `participant`, `call` |
+| `protect` | `review` | `review_at` with a time zone |
+| `protect` | `keep`, `candidate`, `withdraw` | None |
+| `protect` | `use`, `release` | `task` |
+| `protect` | `depend`, `unlink`, `dispute` | `target` version ID |
+| `protect` | `successor` | `target` version ID and `reproduction` reference |
+| `administer` | `transfer` | Recipient `project` |
+| `administer` | `accept`, `unkeep` | None |
+
+Use a completed group instead of a version only for `annotate`, `review`,
+`keep`, `unkeep`, `candidate` and `withdraw`. After a lost response, retry
+the same action with the original request key and identical data.

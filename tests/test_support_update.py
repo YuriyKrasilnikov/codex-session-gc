@@ -11,7 +11,7 @@ import threading
 import time
 import zipfile
 from pathlib import Path
-from typing import Self
+from typing import TYPE_CHECKING, Any, Self
 from unittest.mock import patch
 
 import pytest
@@ -25,18 +25,22 @@ from codex_session_gc.compatibility.catalog import (
 )
 from codex_session_gc.compatibility.observation import ImportedSupport, _profile_native_inputs
 from codex_session_gc.installation.activation import SupportContext, resolve_support_context
+from codex_session_gc.installation.model import InstallLayout
 from codex_session_gc.installation.provenance import REPOSITORY
 from codex_session_gc.installation.read_budget import ReadBudget
 from tests import test_installation_transaction as transaction_fixture
 from tests.test_compatibility_catalog import _fixture as _catalog_document
 from tests.test_installation_payload import _bundle
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 
 def _qualified_context(tmp_path: Path) -> tuple[SupportContext, ReadBudget]:
     data = _bundle(native_inputs_sha256="b" * 64)
     with patch.object(transaction_fixture, "_bundle", return_value=data):
         receipt = transaction_fixture._run(tmp_path)  # noqa: SLF001
-    layout = transaction_fixture.InstallLayout(tmp_path / "app")
+    layout = InstallLayout(tmp_path / "app")
     identifier = receipt.installation_id
     budget = ReadBudget(512 * 1024 * 1024, time.monotonic() + 60)
     context = resolve_support_context((layout, identifier), budget).context
@@ -45,7 +49,7 @@ def _qualified_context(tmp_path: Path) -> tuple[SupportContext, ReadBudget]:
     return context, budget
 
 
-def _installed_catalog(context: SupportContext) -> tuple[dict, bytes]:
+def _installed_catalog(context: SupportContext) -> tuple[dict[str, Any], bytes]:
     """Bind a valid catalog fixture to the actual installed manifest and execution."""
     document, raw = _catalog_document()
     record = json.loads(raw)
@@ -87,7 +91,7 @@ def test_catalog_fixture_is_bound_to_installed_manifest(tmp_path: Path) -> None:
     assert other.state is LookupState.CONSUMER_UNASSESSED
 
 
-def _channel_responses(document: dict, record: bytes) -> dict[str, bytes]:
+def _channel_responses(document: dict[str, Any], record: bytes) -> dict[str, bytes]:
     """Serve fixed publication endpoints; verifier output is a separate test double."""
     raw = json.dumps(document, sort_keys=True).encode()
     digest = hashlib.sha256(raw).hexdigest()
@@ -162,7 +166,9 @@ def test_catalog_check_update_and_offline_withdrawal(
         return VerifiedLease(path)
 
     class Transport:
-        async def get(self, url: str, *, limit: int, deadline: float, sink: object) -> None:
+        async def get(
+            self, url: str, *, limit: int, deadline: float, sink: Callable[[bytes], None]
+        ) -> None:
             data = responses[url]
             assert len(data) <= limit
             assert deadline > 0
@@ -192,12 +198,17 @@ def test_catalog_check_update_and_offline_withdrawal(
         started, finish = threading.Event(), threading.Event()
         replace = store._replace_pin  # noqa: SLF001
 
-        def pause_replace(*args: object, **kwargs: object) -> str:
+        def pause_replace(
+            directory: int,
+            encoded: bytes,
+            cancellation: threading.Event | None,
+            name: str = "selection.json",
+        ) -> str:
             started.set()
             if not finish.wait(15):
                 msg = "Pin cancellation fixture timed out"
                 raise TimeoutError(msg)
-            return replace(*args, **kwargs)
+            return replace(directory, encoded, cancellation, name)
 
         with monkeypatch.context() as scoped:
             scoped.setattr(store, "_replace_pin", pause_replace)
@@ -216,8 +227,13 @@ def test_catalog_check_update_and_offline_withdrawal(
         started.clear()
         finish.clear()
 
-        def pause_after_replace(*args: object, **kwargs: object) -> str:
-            outcome = replace(*args, **kwargs)
+        def pause_after_replace(
+            directory: int,
+            encoded: bytes,
+            cancellation: threading.Event | None,
+            name: str = "selection.json",
+        ) -> str:
+            outcome = replace(directory, encoded, cancellation, name)
             started.set()
             if not finish.wait(15):
                 msg = "Completed pin cancellation fixture timed out"

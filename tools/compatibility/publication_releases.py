@@ -4,11 +4,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from codex_session_gc.artifacts import SourceIdentity
 from codex_session_gc.artifacts.bundle import MANIFEST_MAX_BYTES
+from codex_session_gc.compatibility.discovery import CatalogLimits
 from codex_session_gc.installation.discovery import Release, discover_release, fetch_metadata
 from codex_session_gc.installation.download import HttpNotFoundError, download_asset
 from codex_session_gc.installation.provenance import (
@@ -16,16 +19,21 @@ from codex_session_gc.installation.provenance import (
     verify_supplied_assembly,
 )
 from tools.compatibility.publication_assembly import (
+    _environment,
     download_assembly_artifact,
     download_assembly_bundle,
     observe_assembly_run,
 )
 from tools.compatibility.publication_views import ReleasedAssembly, prove_assembly
+from tools.compatibility.publication_visibility import (
+    ArtifactObservation,
+    ArtifactRequest,
+    await_artifact,
+)
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from codex_session_gc.compatibility.discovery import CatalogLimits
     from codex_session_gc.installation.download import Transport
     from tools.compatibility.publication_views import ProvenAssembly
 
@@ -107,11 +115,24 @@ async def verify_staged_assembly(  # noqa: PLR0913
     trusted_gh: Path,
     token: str,
     limits: CatalogLimits,
-) -> ProvenAssembly:
+) -> tuple[ProvenAssembly, ArtifactObservation]:
     """Admit a new consumer only through its exact qualified main-push run."""
     run = await observe_assembly_run(
         transport, limits, run_id=run_id, run_attempt=run_attempt, source_commit=source_commit
     )
+    remaining = (run.evidence_deadline - datetime.now(UTC)).total_seconds()
+    limits = CatalogLimits(min(limits.deadline, asyncio.get_running_loop().time() + remaining))
+    observed = await await_artifact(
+        ArtifactRequest(run.run_id, run.artifact_name, run.source_commit),
+        trusted_gh,
+        archive_dir,
+        _environment(archive_dir, token),
+        limits,
+    )
+    observed = ArtifactObservation(
+        observed.artifact_id, min(observed.expires_at, run.evidence_deadline)
+    )
+    limits = observed.bound(limits)
     archive = await download_assembly_artifact(
         run, archive_dir, version=version, trusted_gh=trusted_gh, token=token, limits=limits
     )
@@ -122,15 +143,18 @@ async def verify_staged_assembly(  # noqa: PLR0913
     lease = await verify_supplied_assembly(
         archive,
         bundle_path,
-        SuppliedAssemblyVerification(actual, bundle_identity, source),
+        SuppliedAssemblyVerification(actual, bundle_identity, source, (run_id, run_attempt)),
         trusted_gh=trusted_gh,
         seconds=limits.remaining(),
     )
     try:
         # An empty asset URL is deliberately not a public-release observation.
-        return prove_assembly(
+        proof = prove_assembly(
             ReleasedAssembly(Release(f"v{version}", version, "", actual, source), lease)
         )
+        limits.remaining()
     except BaseException:
         lease.close()
         raise
+    else:
+        return proof, observed

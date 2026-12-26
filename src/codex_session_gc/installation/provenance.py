@@ -368,6 +368,17 @@ class SuppliedAssemblyVerification:
     artifact: ArtifactIdentity
     bundle: ArtifactIdentity
     source: SourceIdentity
+    invocation: tuple[int, int] | None = None
+
+    def __post_init__(self) -> None:
+        """Require both components when an exact staged invocation is requested."""
+        components = 2
+        if self.invocation is not None and (
+            type(self.invocation) is not tuple
+            or len(self.invocation) != components
+            or any(type(item) is not int or item <= 0 for item in self.invocation)
+        ):
+            raise ProvenanceRefusalError(RefusalReason.ARTIFACT)
 
 
 def _verified_certificate(entry: object, artifact: ArtifactIdentity) -> dict[str, object] | None:
@@ -391,6 +402,11 @@ def _verified_assembly_entry(entry: object, expected: SuppliedAssemblyVerificati
         "runnerEnvironment": "github-hosted",
         "buildConfigURI": f"https://github.com/{SIGNER_WORKFLOW}@refs/heads/main",
     }
+    if expected.invocation is not None:
+        run_id, attempt = expected.invocation
+        required["runInvocationURI"] = (
+            f"https://github.com/{REPOSITORY}/actions/runs/{run_id}/attempts/{attempt}"
+        )
     return all(certificate.get(key) == value for key, value in required.items())
 
 
