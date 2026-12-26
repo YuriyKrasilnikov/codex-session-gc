@@ -4,10 +4,12 @@
 
 from __future__ import annotations
 
+import compression.zstd
 import hashlib
 import json
 import os
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -146,6 +148,14 @@ if '--head' not in args:
     )
     if result.returncode != expected:
         pytest.fail(f"unexpected exit: {result.returncode}: {result.stderr!r}")
+    archive_errors = {
+        "wrong_digest": b"candidate archive differs from dispatch identity",
+        "wrong_size": b"candidate archive differs from dispatch identity",
+        "missing": b"candidate archive digest is invalid",
+        "oversize": b"candidate archive exceeds the 512 MiB acquisition limit",
+    }
+    if identity in archive_errors and archive_errors[identity] not in result.stderr:
+        pytest.fail("candidate archive validation was masked")
     log = (tmp_path / "log").read_text()
     if token in log or token.encode() in result.stdout + result.stderr:
         pytest.fail("acquisition token leaked")
@@ -174,20 +184,45 @@ def test_candidate_checkout_is_uncredentialed_and_no_candidate_release_upload() 
         pytest.fail("candidate release upload is enabled")
 
 
-@pytest.mark.parametrize("candidate", ["", "a" * 39, "A" * 40, "a" * 40 + "; echo injected"])
-def test_candidate_dispatch_rejects_invalid_identity(candidate: str) -> None:
+def _run_workflow(
+    script: str, env: dict[str, str], cwd: Path | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    return subprocess.run(  # noqa: S603
+        ["/bin/bash", "-c", script], env=env, cwd=cwd, capture_output=True, check=False
+    )
+
+
+@pytest.mark.parametrize(
+    ("candidate", "workflow", "accepted"),
+    [
+        ("", "b" * 40, False),
+        ("a" * 39, "b" * 40, False),
+        ("A" * 40, "b" * 40, False),
+        ("a" * 40 + "; echo injected", "b" * 40, False),
+        ("a" * 40, "c" * 40, False),
+        ("a" * 40, "b" * 40, True),
+    ],
+)
+def test_candidate_dispatch_identity(candidate: str, workflow: str, *, accepted: bool) -> None:
     """Only a complete lowercase SHA reaches candidate acquisition."""
     text = _WORKFLOW.read_text()
     section = text.split("  validate-candidate-dispatch:\n", 1)[1].split("  acquire-native:\n", 1)[
         0
     ]
     script = textwrap.dedent(section.split("        run: |\n", 1)[1])
-    env = dict(os.environ, GITHUB_REF="refs/heads/main", GC_CANDIDATE_SHA=candidate)
-    result = subprocess.run(  # noqa: S603
-        ["/bin/bash", "-c", script], env=env, capture_output=True, check=False
+    env = dict(
+        os.environ,
+        GITHUB_REF="refs/heads/main",
+        GC_CANDIDATE_SHA=candidate,
+        GITHUB_WORKFLOW_SHA=workflow,
+        GITHUB_SHA="b" * 40,
+        GITHUB_RUN_ID="8",
+        GITHUB_RUN_ATTEMPT="1",
+        GITHUB_STEP_SUMMARY=os.devnull,
     )
-    if result.returncode == 0 or b"injected" in result.stdout:
-        pytest.fail("invalid candidate identity was accepted")
+    result = _run_workflow(script, env)
+    if (result.returncode == 0) != accepted or b"injected" in result.stdout:
+        pytest.fail("workflow and candidate identity validation differs")
 
 
 def test_stock_fixture_is_acquired_without_candidate_code_and_is_optional() -> None:
@@ -208,3 +243,83 @@ def test_stock_fixture_is_acquired_without_candidate_code_and_is_optional() -> N
         pytest.fail("stock job permission or skip boundary differs")
     if "for gc_case in v1-legacy v2-legacy v2-paginated" not in stock:
         pytest.fail("stock cases differ")
+
+
+def _stock_script(step: str) -> str:
+    section = _WORKFLOW.read_text().split(f"      - name: {step}\n", 1)[1]
+    return textwrap.dedent(section.split("        run: |\n", 1)[1].split("      - name:", 1)[0])
+
+
+@pytest.mark.parametrize("problem", ["none", "failed", "missing", "wrong", "wrong_helper"])
+def test_stock_receipts(tmp_path: Path, problem: str) -> None:
+    """A single missing or invalid observation fails the job without skipping later cases."""
+    probe = tmp_path / "native/helper/tests/stock_spawn_lifecycle.py"
+    probe.parent.mkdir(parents=True)
+    probe.write_text("""import json, os, sys
+def arg(name):
+    return sys.argv[sys.argv.index('--' + name) + 1]
+mode = arg('mode')
+history = arg('history-mode')
+problem = os.environ['PROBLEM'] if mode == 'v1' else 'none'
+if problem == 'failed':
+    raise SystemExit(1)
+if problem == 'missing':
+    raise SystemExit(0)
+print(json.dumps(dict(status='observed', mode=mode, history_mode=history,
+    stock_version='0.180.0' if problem == 'wrong' else arg('stock-version'),
+    child_history_mode='paginated' if mode == 'v1' else history,
+    stock_sha256=arg('stock-sha256'), fixture_sha256=arg('fixture-sha256'),
+    native_sha256='bad' if problem == 'wrong_helper' else arg('native-sha256'))))
+""")
+    (tmp_path / "native-reuse.json").write_text(
+        json.dumps({"qualification": {"helper_sha256": "c" * 64}})
+    )
+    env = dict(
+        os.environ,
+        GC_CI_ROOT=str(tmp_path),
+        GC_STOCK_VERSION="0.178.0",
+        GC_STOCK_SHA256="a" * 64,
+        GC_GUARD_FIXTURE_SHA256="b" * 64,
+        PROBLEM=problem,
+        UV_PROJECT_ENVIRONMENT=sys.prefix,
+        GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
+    )
+    result = _run_workflow(_stock_script("Observe the three stock lifecycle paths"), env, tmp_path)
+    if (result.returncode == 0) != (problem == "none"):
+        pytest.fail(f"incorrect lifecycle result: {result.stderr!r}")
+    for case in ("v1-legacy", "v2-legacy", "v2-paginated"):
+        receipt = json.loads((tmp_path / f"stock-{case}.json").read_text())
+        expected = "failed" if case == "v1-legacy" and problem != "none" else "observed"
+        if receipt["status"] != expected:
+            pytest.fail(f"unexpected lifecycle receipt for {case}")
+
+
+@pytest.mark.parametrize("problem", ["none", "size", "archive", "executable"])
+def test_stock_archive_pins(tmp_path: Path, problem: str) -> None:
+    """Verify the compressed identity before extraction and the executable before launch."""
+    binary = b"stock executable"
+    archive = compression.zstd.compress(binary)
+    (tmp_path / "input").write_bytes(archive)
+    (tmp_path / "fixture").touch()
+    env = dict(
+        os.environ,
+        GC_CI_ROOT=str(tmp_path),
+        GC_STOCK_VERSION="0.180.0",
+        GC_STOCK_ARCHIVE_BYTES=str(len(archive) + int(problem == "size")),
+        GC_STOCK_ARCHIVE_SHA256="a" * 64
+        if problem == "archive"
+        else hashlib.sha256(archive).hexdigest(),
+        GC_STOCK_SHA256="b" * 64 if problem == "executable" else hashlib.sha256(binary).hexdigest(),
+        UV_PROJECT_ENVIRONMENT=sys.prefix,
+    )
+    script = 'curl() { cp "$GC_CI_ROOT/input" "$GC_CI_ROOT/stock.zst"; }\n' + _stock_script(
+        "Obtain the exact stock producer"
+    )
+    result = _run_workflow(script, env, tmp_path)
+    if (result.returncode == 0) != (problem == "none"):
+        pytest.fail(f"stock verification differs: {result.stderr!r}")
+    executable = tmp_path / "stock"
+    if executable.exists() != (problem in {"executable", "none"}):
+        pytest.fail("stock archive was extracted before validation")
+    if os.access(executable, os.X_OK) != (problem == "none"):
+        pytest.fail("executable was enabled without matching its identity")

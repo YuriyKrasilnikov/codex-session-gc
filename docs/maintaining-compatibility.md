@@ -402,3 +402,136 @@ outside an unchanged raw profile when no execution-contract change is required.
 For any raw profile byte change, follow the
 [receipt consumer transition](recovery.md#upgrade-an-installed-release).
 Semantic JSON equivalence is insufficient. There is no profile rewrite or migrator.
+
+### Source impact from 0.177.3 through 0.180.0
+
+The candidate workflow checks the peeled commits of four annotated tags.
+
+| Tag | Commit |
+| --- | --- |
+| rust-v0.177.3 | `58a34cdec07973026e933ce8ee6d436df11d22b9` |
+| rust-v0.178.0 | `1009efd55b938f3e7c7e04d2ca19e4e54b2d389d` |
+| rust-v0.179.0 | `def35dcf1e9d26e96d542cbe87d9db15d088cb6b` |
+| rust-v0.180.0 | `cc8ab2ea5654c15673ca3095fee461c88429a0c3` |
+
+The full tree comparisons below checked the changed blob contents. A path
+can have several consumers. The middle column counts each matching path once.
+
+| Interval | Paths matching declared boundaries | All changes | Impact |
+| --- | ---: | ---: | --- |
+| 0.177.3 to 0.178.0 | 95 | 1,637 | Unknown |
+| 0.178.0 to 0.179.0 | 55 | 1,093 | Unknown |
+| 0.179.0 to 0.180.0 | 106 | 1,321 | Unknown |
+| 0.177.3 to 0.180.0 | 173 | 2,880 | Unknown |
+
+Each `compatibility-*-*.json` report records old and new object IDs, boundary
+names, witness requirements and Cargo observations per changed path. The
+workflow projects the union of paths in `tools/compatibility/boundaries-01773.json`
+onto each left commit, including additions and deletions. The profile, native
+inputs and helper stay fixed at the execution identities in the 0.177.3
+support record `d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678`.
+That comparison measures exposure of the existing GC. It gives neither
+intermediate producer an execution qualification.
+
+All four shallow comparisons lack intervening history and leave changed paths
+unclassified. Workspace membership and inherited versions, selected features,
+external locked sources, build scripts, configuration, generated code, macros,
+includes and complete callers remain unresolved. Keep the result unknown even
+when individual requirements below have passing observations. A missing or
+empty report cannot establish compatibility.
+
+#### Consumers and required observations
+
+- **History storage and recovery.** In 0.178.0, state migration 11 adds
+  nullable `items_revision` and `items_revision_byte_offset` to
+  `thread_history_projection_state`, backfilling existing rows at
+  `next_rollout_byte_offset`. An older writer can advance that checkpoint
+  alone. The SQL revision applies to one physical segment. Thread creation,
+  original history, paginated forks and attached history can add providers.
+  Check the head, every provider and offset, lineage, page continuation and
+  returned identities against SQL and the physical files. Change one segment
+  between pages and reject a stale or incomplete view. Recheck after revert,
+  repacking or replacement, including a partial compressed record.
+- **Execution contract.** Python's `validate_database_schema` in
+  `closed_work_request.py` checks schema and migration signatures from
+  `closed_work_contract.json`. Reconciliation repeats validation.
+  Rust's `validate_cleanup_schema` in `existing-cleanup-pool.patch` builds
+  in-memory reference schemas from the migrator and checks the retained
+  transaction. GC 0.10.0 has history endpoints 9 and 10. Both consumers need
+  exact endpoint 11 with ordered versions, successful migrations, checksums
+  and DDL. Preserve optional absence and both earlier endpoints. Refuse
+  altered columns, unknown versions and incorrect checksums before mutation.
+  Verify interrupted operations, old receipts and restart without replay.
+  Never migrate user databases to match a reference.
+- **Discovery and retention.** Deferred recency updates use the maximum of
+  stored and allocated times. Compare ordering and page completeness with
+  independently read seconds and milliseconds, including a late older write,
+  ties and an older retained provider with a recent child. Check exact and
+  normalized working-directory filters separately. Turn metadata, typed
+  context IDs, serialized events and hook output can omit or transform
+  information. Compare persisted items with decoded responses and retain
+  unknown references. Verify reconnect and readback through the installed
+  MCP client. A list label, cache entry or idle agent cannot establish writer
+  stoppage. Exercise resident observers, queued replies, interrupted parents,
+  independent siblings, and publication of metadata and attachment edges.
+- **Archive and writer ownership.** Use 0.179.0 only to isolate the transition.
+  In both 0.179.0 and 0.180.0 exercise repair before and after validation.
+  The moved-archive repair in `rollout/src/state_db.rs` checks the expected
+  name and ID, acquires writer ownership, checks both active representations
+  and reads archived metadata. The conditional SQL update matches the prior
+  path and unarchived state. After an archive and restore those fields may
+  match again. Revalidate the root, file identity, SQL pointer, plain and
+  compressed alternatives, attachments and providers under ownership. Hold
+  a writer, replace the path, and force rollback. A stale operation must
+  preserve the replacement and retained histories.
+- **Image ownership.** In 0.180.0, `state/src/migrations.rs` registers image
+  storage. `images_1.sqlite` follows Codex home independently of SQLite home.
+  The `image_owners` key is `(thread_id, session_id, digest)`. Deleting the
+  last owner triggers payload deletion. The recorder can commit ownership
+  before writing an item, so neither feature settings nor absent JSONL
+  references exclude owners. Check all affected dependencies and attachments
+  without reading payloads, creating stores or changing owners. Exercise first
+  appearance, interrupted writes, shared and last owners, busy and damaged
+  stores. Refuse affected or uncertain operations before changes. Verify
+  unrelated owners still allow independent work.
+- **Build and companion stores.** The lockfile moves SQLx from 0.9.0 to
+  0.9.1 and changes dependency sources. Reproduce the actual engine and
+  transaction behavior for both builds, WAL snapshots, root selection,
+  message board, logs and memories. Check the production helper and distinct
+  test fixture against matching inputs. No result here covers Guardian V3,
+  live realtime use, rollback migration or remote filesystems.
+
+#### Observed refusal and controls
+
+Disposable scripted stock runs of **each** of 0.178.0 and 0.180.0 used the
+0.10.0 native helper. The loaded writer blocked cleanup. After archive and
+restore, V1 legacy produced a paginated child and V2 paginated also used
+history 11. Both cases refused the schema, reporting no committed databases
+or removed rollouts. Read-only checks still found the selected row, open
+spawn edge, projection and rollout. Those checks do not prove bytewise
+identity. V2 legacy had a legacy child and no history database. Child-only
+removal succeeded, the retained parent resumed, and a neighboring turn
+completed.
+
+A separate **synthetic** 0.178.0 V2 legacy control added the exact history
+11 DDL and migration rows with empty history tables. The direct helper
+refused. The installed 0.10.0 client also refused before native dispatch.
+A conditional preview did not imply execution. Isolated SQL tests observed
+revision invalidation after an older writer advanced the checkpoint and
+preserved newer recency after a delayed write. These controls isolate failure
+mechanisms. They cannot qualify new helper bytes or a new producer.
+
+#### Candidate evidence
+
+Dispatch from main with the full candidate commit and exact native archive
+size and SHA-256. Omitting all fixture fields selects native-only checks and
+leaves stock unqualified. For stock, include the fixture asset ID, size and
+digest. Retain the workflow revision, run and attempt separately from the
+checked-out candidate, native selection and each runner's observed Ubuntu
+26.04 LTS, x86_64 and glibc 2.43 identity. Verify the musl archive before
+extraction, executable before launch, reported version, fixture and helper.
+
+Require both version jobs and all three mode receipts per version. Skipped,
+failed or missing cases provide no positive evidence. Repeat using the same
+installable GC distribution with 0.180.0 and separately with 0.178.0. Direct
+native observations alone cannot establish installed support.
