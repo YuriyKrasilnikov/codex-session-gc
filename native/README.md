@@ -141,11 +141,20 @@ qualification and installation are separate operations.
 The validator admits the exact state schema through migration 64 and the
 pinned companion database schemas. The optional thread-history database can
 match either complete qualified signature, including its migration ledger,
-through migration 9 or 10. The helper validates those signatures on the
-existing cleanup transactions. Reference migrations run in memory. Cleanup
+through migration 9 or 10. The source also includes the exact history migration
+11 and validates all three signatures; a newly built helper and matching profile
+must be qualified before that additional signature can be selected. The helper
+validates those signatures on the existing cleanup transactions. Reference migrations run in memory. Cleanup
 never migrates an observed database. The helper and application use SQLite
 3.54.1. Extra schema objects, changed table definitions and altered migration
 identities refuse before destructive effects.
+The updated source also checks the optional rollout image store under the Codex
+home before cleanup. It retains an observation transaction through the operation
+and refuses affected image ownership or uncertain storage. A healthy private
+WAL and shared-memory pair can remain present with an idle peer; an active writer
+that prevents the retained transaction causes refusal. It does not delete image
+owners or read image bodies. The absent-store case still requires stopped writers
+and completed publication. These changes require a newly qualified helper.
 The exact board schema includes `board_templates` and nullable
 `channels.description`. Only a selected root's template rows enter its declared
 board effects; selecting a child preserves its parent's template. Opaque retained
@@ -326,6 +335,7 @@ and run the tests against the chosen production helper and fixture:
 uv sync --locked
 GC_NATIVE_BINARY=/absolute/qualified/codex-session-gc-native GC_NATIVE_FIXTURE=/absolute/fixture/gc-native-fixture .venv/bin/python native/helper/tests/current_contract.py
 GC_NATIVE_BINARY=/absolute/qualified/codex-session-gc-native GC_NATIVE_FIXTURE=/absolute/fixture/gc-native-fixture .venv/bin/python native/helper/tests/physical_rollouts.py
+GC_NATIVE_BINARY=/absolute/qualified/codex-session-gc-native GC_NATIVE_FIXTURE=/absolute/fixture/gc-native-fixture .venv/bin/python native/tests/rollout_images.py
 ```
 
 The scripts create disposable homes and compare exact effects, retained data and

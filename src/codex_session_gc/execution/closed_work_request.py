@@ -132,12 +132,12 @@ class DatabaseContract:
         """Require the finite namespace and distinct complete variants."""
         if type(self.kind) is not DatabaseKind:
             raise TypeError("Database kinds must be typed native identifiers.")
-        expected = 2 if self.kind is DatabaseKind.HISTORY else 1
+        allowed_counts = (2, 3) if self.kind is DatabaseKind.HISTORY else (1,)
         if (
             type(self.variants) is not tuple
-            or len(self.variants) != expected
+            or len(self.variants) not in allowed_counts
             or any(type(item) is not DatabaseVariant for item in self.variants)
-            or len(set(self.variants)) != expected
+            or len(set(self.variants)) != len(self.variants)
         ):
             raise ValueError("Database variants must be distinct complete signatures.")
         if self.kind is DatabaseKind.BOARD and self.variants[0].migrations:

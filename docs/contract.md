@@ -235,3 +235,76 @@ Wire version 7 carries a required tagged age policy. `before` carries a canonica
 cutoff; `exact_ids` carries the sorted unique approved per-unit ID ceiling. Deletion
 remains bounded by that ceiling and the reviewed physical targets. An empty admitted
 selection is advisory and creates no receipt.
+
+## Resource access decisions
+
+Resource clients require a project context established by a trusted local
+operator at launch. The grant names an actor and project, a revision, permitted
+roots and independent rights to observe, read selected histories, register,
+change protections, administer registry data and remove resources. A project
+identity is independent of a checkout. A supplied path, project name or session
+ID can only narrow a grant. The host must establish a current session before a
+current-session selector is usable. A missing context grants nothing.
+
+The grant source must reflect revocation to every participating process and use a
+new revision for every change, including a new grant after revocation. Each
+request revalidates the bound revision. A cursor is local to its issuing policy,
+bound to that context and the issued query, and becomes unavailable when the
+grant changes. The in-memory access policy keeps its cursors and reference
+tokens local to a process. The registry persists its own cursors across launches.
+Operation receipts require separate durable storage and authorization.
+Reference resolution rechecks both the grant and object visibility. Clients
+must filter visibility before search, ordering, totals and pagination, and must
+use the same policy for diagnostics and operation status. A protection or
+consumer unknown to the requester can block removal without identifying that
+consumer. Existing session and MCP registrations receive no resource grants by
+virtue of this contract.
+
+The launch configuration must explicitly supply all service locations, including
+session storage, rollout image database, database and log roots, registry,
+receipts and temporary state. Removal checks reject paths within those locations and conservatively refuse
+any candidate with multiple hard links, without scanning service contents.
+No Codex home is required for a manifest.
+These checks observe current filesystem state; they do not establish a safe
+removal boundary against independent changes. Participating clients must
+coordinate access changes and protections with the eventual executor. A process
+running under the same operating-system account can act outside this protocol;
+this contract is not an operating-system isolation boundary.
+
+## Shared resource registry
+
+Use one local SQLite database for participating projects. Keep its directory
+private and separate from managed output. Initialization reserves the database
+directory and every additional service root. The application checks schema
+version 1 on open and refuses unknown versions. Opening an existing registry
+does not create a replacement.
+
+The registry uses the application's qualified SQLite engine. Each request uses
+`BEGIN IMMEDIATE` to order the grant check, observations and decisions with
+other participating processes. A write saves the project-scoped request key,
+digest of the normalized action and input, result and record changes in one
+transaction. After a lost response, repeat the same action with identical data
+and key. A changed request needs a fresh key. Grants, replies, claims, events
+and decisions survive process restarts and SQLite index rebuilds. Corrections
+append events and update current fields. These records have no automatic expiry.
+
+A registration links an address to a resource and an observed version. The
+version derives from device, inode, size, modification time and metadata change
+time. This identifies a metadata observation and cannot establish byte equality.
+Registration records the manifest claim and a separate observation without
+reading file contents. An event can describe intent, a tool result, a claim or
+an observation. Its observation time can differ from the reported occurrence
+time. A report of deletion alone cannot establish the current state of a file.
+
+The first registering project takes storage responsibility. A second project
+can register the same live version and independently record use or Keep.
+Releasing one task leaves other obligations intact. A dependency protects its
+target until the source project unlinks it. Responsibility remains with the
+original project until the recipient registers the version and accepts the
+transfer. Successor proposals and disputes preserve independent claims. Due
+dates, candidate flags and replacements never initiate cleanup.
+
+A registry cursor binds the actor, project, grant revision, query and page
+size. Relevant changes invalidate it. When a cursor becomes unavailable,
+restart with the original query and no cursor. Even an observation request can
+write pagination state, so the local service needs database write access.

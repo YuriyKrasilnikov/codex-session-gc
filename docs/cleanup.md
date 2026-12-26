@@ -279,3 +279,156 @@ resolved `prior_cutoff`. Review the surviving IDs before separate exact
 preparation and authorization. An independent manual preparation makes no
 claim about whether those IDs still satisfy a rule. All cleanup uses current
 Keep marks in the matched native helper.
+
+## Finished build outputs
+
+Resource cleanup remains unavailable in the application. In a disposable Linux
+OverlayFS build, the job owner could safely remove one reviewed bytecode file
+under the conditions below. The report survived and a separate process kept
+appending to a sibling file. The owner needed control of the selected output
+and its namespace for the whole operation. Unrelated work could continue.
+
+### When one output qualifies
+
+1. Start with the resource owner's operation. If it can delete a specified
+   generation, verify that the owner checks the authorized scope and generation
+   as part of the effect and refuses stale requests. Python's bytecode compiler
+   supplies no such deletion operation. Linux unlink takes a name and has no
+   expected-version argument. The following case relies on the build's lifetime.
+2. The test runner reserves a fresh directory for one build. It creates the
+   allowed root `job`, its `scratch` parent directory for the output and a
+   stable lock file before starting the producer. The runner controls the
+   ancestors for the test lifetime. It schedules no renames, mount changes,
+   gate replacements or additional builds there. Check this against the job
+   scheduler, directory provisioning and the code of all participants. The
+   sibling writer opens only its own progress file for writing. The closed
+   set of cooperating processes is an assumption about the job. Mode 0700
+   cannot exclude another process with the same user ID.
+3. The owner spawns one Python process for a synchronous `py_compile` call on
+   fixed source. It creates only one output version at `scratch/module.pyc`.
+   The producer starts no children, exports no handles and queues no deferred
+   work. The owner waits for successful process exit before review. No handle
+   to the fresh output existed before the build. Review opens it briefly and
+   closes it. There are no other readers, writers, mappings, aliases or pending
+   jobs in this case. For other builds, account for descendants, inherited and
+   shared handles, mappings and outstanding requests before admitting a file.
+4. Review exactly that regular file. Compare Linux mount IDs and filesystem
+   type, directory and file device and inode, ownership and mode, a single link,
+   size, modification and status-change times and the small file's exact bytes.
+   The root and parent must be private directories owned by the current user
+   on the same mount as the output. Check again under the lock. An earlier
+   replacement, edit, parent swap or second hard link stops removal. Reuse
+   retires the selection even if the bytes match. Equal timestamps, reused
+   inode numbers and even identical contents cannot prove uninterrupted
+   ownership. Exclude untracked reuse throughout the job.
+5. All participating clients take an exclusive `flock` on the same permanent
+   file before changing protection, use or access or acting on the selection.
+   An earlier Keep, consumer or revocation blocks removal. A later Keep or
+   consumer cannot attach to the absent version. Hold exclusion from the final
+   checks through unlink and recording the result. The worker owns the lock
+   independently of its request channel. In the trials, closing the channel
+   before unlink or after unlink but before recording the result left the
+   competitor blocked even after the worker wrote the result, until release.
+
+The markers in these trials stand for decisions about a single output.
+They do not implement durable authorization or recovery. Stop on missing
+evidence, possible independent access, lost exclusion or an uncertain result.
+Do not retry an uncertain removal. Keep authorized inspection available.
+
+### What the filesystem trials showed
+
+The tests in `tests/test_finished_outputs_boundary.py` and
+`tests/test_finished_outputs_ordering.py` also deliberately unlink without
+enforcing the conditions above. They schedule replacement, edits, parent moves,
+aliases, open readers and new entries before the check, between check and
+unlink and after unlink. An independent process replaced a checked name even
+while the owner held the lock. Unlink removed the replacement. An open parent
+descriptor followed the moved directory. Changing permissions left an open
+writer able to write. An unrelated new entry survived.
+
+A second hard link retained the contents. After removal of the last name,
+the open reader still saw the bytes, zero links and positive allocated blocks
+(`st_blocks`). Count removed names separately from storage reclaimed. These
+observations establish neither when free space increases nor equivalent
+behavior on another filesystem.
+
+## Reviewing project files
+
+The inventory library can observe an explicit manifest without a Codex home
+or history scan. A directory request examines a bounded number of direct
+entries. Service locations and unresolved aliases are withheld. A coverage
+gap can mean an inaccessible directory, an unverified link or an incomplete
+listing. Only a confirmed absence establishes that a name was missing.
+
+Two verified hard links count once in unique totals. Logical length and
+allocated blocks describe different measurements. Unknown measurements are
+reported separately from zero. A surviving link, an open file or shared
+storage can prevent space recovery. Multiple links remain ineligible for
+removal. Loss of history may leave the origin unknown.
+
+A review freezes the names, versions and overlapping reasons for retention.
+A replacement at the same name needs a fresh review. If access to any
+registered version changes, request a new review before reading further
+pages or totals. Unregistered files remain available for observation within
+authorized roots. A plan grants no removal permission.
+
+## Registry maintenance
+
+Through the registry maintenance API, an operator with both `observe` and
+`administer` can review and erase a
+project's purpose descriptions for one visible version. This operation
+does not touch project files or sessions.
+
+1. Call `maintenance_usage` with an empty object for registry storage.
+   Add `version_id` to measure visible claim and event text for one version.
+2. Call `maintenance_preview` with that `version_id` and optionally
+   `budget_bytes`. Review the one-based claim positions, group identifiers
+   and event keys in `eligible`. A stop reason means no approval is available.
+3. Call `maintenance_apply` with the same inputs, the returned `confirmation`
+   and `decision` set to `erase_purpose`. Each call rechecks visibility,
+   grant, version state and the selected fields. After a conflict, interruption
+   or lost reply, reopen and preview again.
+
+The current purpose becomes empty and previous registration and annotation
+events lose their purpose field. The registry records the decision and count
+in the same transaction. `removed` counts fields, `retained` counts measured
+records whose identities remain, `anonymized` is zero and `unknown` flags
+incomplete selection. Tags, paths, decisions, dependencies, Keep, unresolved
+attempts, history checkpoints and coverage gaps remain. Replaying a registration
+or annotation with the same project and request key returns its durable receipt.
+A new key is an independent event. Preserve receipts and cleared fields through
+reindexing and any schema migration. An unknown registry format refuses writes.
+
+### Reading storage measurements
+
+Database, free page, rollback journal, WAL and shared memory extents cover the
+whole registry, including other projects. They cannot attribute costs to one
+project. Scoped text measures visible claims and non-link events, with indexed
+text keys counted separately. It excludes tree overhead, integer identifiers,
+padding and unrelated tables. The retained text estimate excludes eligible
+purpose text. Physical table and index breakdowns are unavailable. Replay
+receipts lack root and session provenance, so their aggregate counts and key
+bytes are unavailable even for an administrator. Each receipt retains a
+64-byte fingerprint plus the encoded project and request key.
+
+The application samples sidecar growth before commit. Exact temporary peak
+is unavailable. Logical removal does not guarantee space recovery or physical
+erasure. Old readers, journals, WAL frames, backups, external logs, manifests,
+previous responses and unrelated fields can retain copies.
+
+### When maintenance stops
+
+Each selection allows 256 measured records, 2,000,000 primary text bytes
+and approximately two million SQL instructions. The maximum temporary
+budget is 256 MiB. For `temporary_limit`, check the reported reserve before
+raising the requested budget. For `disk_space`, restore free capacity first.
+
+SQLite limits database growth to 1 MiB during the operation. Its journal size
+setting cannot cap peak transaction writes. The preflight therefore reserves
+journal space for every page including permitted growth and overhead, up to
+64 MiB. Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
+the ceiling is 15,844 existing pages. Even a single description can trigger
+`journal_limit`. A larger temporary budget cannot override it. Keep the
+registry intact and defer erasure until an authorized reduction in page count
+or a supported larger transaction bound is available. Inspection remains
+available. Never drop protection or replay evidence to meet the limit.

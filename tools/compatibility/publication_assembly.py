@@ -9,6 +9,7 @@ import os
 import re
 import stat
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from codex_session_gc.artifacts import ArtifactIdentity
@@ -49,6 +50,7 @@ class AssemblyRun:
     run_id: int
     run_attempt: int
     source_commit: str
+    evidence_deadline: datetime
     _token: object = field(repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -86,7 +88,9 @@ async def observe_assembly_run(
     repository = run.get("repository")
     owner = repository.get("owner") if isinstance(repository, dict) else None
     if (
-        run.get("id") != run_id
+        type(run.get("id")) is not int
+        or type(run.get("run_attempt")) is not int
+        or run.get("id") != run_id
         or run.get("run_attempt") != run_attempt
         or run.get("head_sha") != source_commit
         or run.get("head_branch") != "main"
@@ -118,14 +122,27 @@ async def observe_assembly_run(
             raise AssemblyRunError(msg)
         job = matching[0]
         if (
-            job.get("run_id") != run_id
+            type(job.get("run_id")) is not int
+            or job.get("run_id") != run_id
+            or (
+                "run_attempt" in job
+                and (type(job["run_attempt"]) is not int or job["run_attempt"] != run_attempt)
+            )
             or job.get("head_sha") != source_commit
             or job.get("status") != "completed"
             or job.get("conclusion") != "success"
         ):
             msg = "A required assembly job did not succeed for the selected source."
             raise AssemblyRunError(msg)
-    return AssemblyRun(run_id, run_attempt, source_commit, _RUN_TOKEN)
+    started = run.get("run_started_at")
+    if not isinstance(started, str) or datetime.fromisoformat(started).tzinfo is None:
+        msg = "Assembly attempt start time is unavailable."
+        raise AssemblyRunError(msg)
+    deadline = datetime.fromisoformat(started) + timedelta(days=3)
+    if deadline <= datetime.now(UTC):
+        msg = "The three-day evidence window expired. Qualify and attest a fresh assembly."
+        raise AssemblyRunError(msg)
+    return AssemblyRun(run_id, run_attempt, source_commit, deadline, _RUN_TOKEN)
 
 
 def _owned_directory(destination: Path, trusted_gh: Path, token: str) -> None:

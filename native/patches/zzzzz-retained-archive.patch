@@ -1,0 +1,159 @@
+--- a/codex-rs/thread-store/src/local/bounded_cleanup.rs
++++ b/codex-rs/thread-store/src/local/bounded_cleanup.rs
+@@ -475,10 +475,11 @@
+             .iter_mut()
+             .find(|database| matches!(database.kind, Kind::State))
+             .ok_or("authoritative existing state is required")?;
+-        validate_ownership_closure(
++        let retained_current = validate_ownership_closure(
+             &mut state.transaction,
+-            &request.ownership_scope,
++            &request,
+             &selected_ids,
++            &retained_alias_headers,
+         )
+         .await?;
+         validate_retained_guardians(&mut state.transaction, &request, &retained_guardians).await?;
+@@ -642,6 +643,9 @@
+             &retained_alias_headers,
+         )?;
+         let mut images = rollout_images::Observation::acquire(&self.config.sqlite, &request, ids)?;
++        for header in retained_current {
++            header.recheck_current()?;
++        }
+         for database in &mut databases {
+             let effect_ids = if matches!(database.kind, Kind::History) {
+                 &history_ids
+@@ -911,6 +915,25 @@
+     ambiguous_agent_session: bool,
+ }
+ impl RetainedAliasHeader {
++    fn alternate_path(&self) -> PathBuf {
++        match self.representation {
++            RolloutRepresentation::Plain => self.path.with_extension("jsonl.zst"),
++            RolloutRepresentation::Zstd => codex_rollout::plain_rollout_path(&self.path),
++        }
++    }
++
++    fn recheck_current(&self) -> Result<()> {
++        self.recheck()?;
++        require(
++            capture_physical_identity(&self.path)? == self.identity
++                && matches!(
++                    std::fs::symlink_metadata(self.alternate_path()),
++                    Err(err) if err.kind() == std::io::ErrorKind::NotFound
++                ),
++            "retained current history changed or has competing representations",
++        )
++    }
++
+     fn recheck(&self) -> Result<()> {
+         let (file, identity) = open_bounded_history(&self.path)?;
+         require(
+@@ -1488,11 +1511,13 @@
+     ids
+ }
+
+-async fn validate_ownership_closure(
++async fn validate_ownership_closure<'a>(
+     connection: &mut sqlx::SqliteConnection,
+-    scope: &CleanupOwnershipScope,
++    request: &ClosedWorkCleanupRequest,
+     selected_ids: &[ThreadId],
+-) -> Result<()> {
++    headers: &'a [RetainedAliasHeader],
++) -> Result<Vec<&'a RetainedAliasHeader>> {
++    let scope = &request.ownership_scope;
+     let has_parent: bool = sqlx::query_scalar(
+         "SELECT EXISTS(SELECT 1 FROM thread_spawn_edges WHERE child_thread_id=?)",
+     )
+@@ -1501,35 +1526,70 @@
+     .await
+     .map_err(error)?;
+     require(!has_parent, "ownership root has a spawn parent")?;
+-    let observed: Vec<String> = sqlx::query_scalar(
+-        "WITH RECURSIVE owned(id) AS (SELECT ? UNION SELECT child_thread_id FROM thread_spawn_edges JOIN owned ON parent_thread_id=owned.id) SELECT id FROM owned",
++    let rows = sqlx::query(
++        "WITH RECURSIVE owned(id) AS (
++             SELECT ? UNION SELECT child_thread_id FROM thread_spawn_edges JOIN owned ON parent_thread_id=owned.id
++         ) SELECT owned.id AS owner, threads.id, threads.rollout_path, threads.archived
++           FROM owned LEFT JOIN threads ON threads.id=owned.id",
+     )
+     .bind(scope.root_thread_id.to_string())
+     .fetch_all(&mut *connection)
+     .await
+     .map_err(error)?;
+-    let observed: HashSet<ThreadId> = observed
+-        .iter()
+-        .map(|id| ThreadId::from_string(id).map_err(error))
+-        .collect::<Result<_>>()?;
++    let selected: HashSet<_> = selected_ids.iter().copied().collect();
++    let mut observed = HashSet::new();
++    let mut retained = HashMap::new();
++    for row in rows {
++        let owner: String = row.try_get("owner").map_err(error)?;
++        let id = ThreadId::from_string(&owner).map_err(error)?;
++        require(observed.insert(id), "duplicate ownership thread")?;
++        if row
++            .try_get::<Option<String>, _>("id")
++            .map_err(error)?
++            .is_none()
++        {
++            // A missing nonselected descendant may remain in the locked graph.
++            require(
++                id != scope.root_thread_id && !selected.contains(&id),
++                "ownership thread state is absent",
++            )?;
++        } else if !selected.contains(&id) {
++            let path = PathBuf::from(row.try_get::<String, _>("rollout_path").map_err(error)?);
++            let root = match row.try_get::<i64, _>("archived").map_err(error)? {
++                0 => codex_rollout::SESSIONS_SUBDIR,
++                1 => codex_rollout::ARCHIVED_SESSIONS_SUBDIR,
++                _ => return Err("invalid retained archive state".into()),
++            };
++            require(
++                path.starts_with(request.codex_home.join(root)),
++                "retained current history disagrees with archive state",
++            )?;
++            retained.insert(owner, path);
++        }
++    }
+     require(
+         observed == scope.thread_ids.iter().copied().collect(),
+         "ownership spawn closure changed",
+     )?;
+-    for id in &scope.thread_ids {
+-        // Preserve the full closure and its locks; cleanup may retain an absent
+-        // nonselected graph member. Root and every selected row remain mandatory.
+-        if *id != scope.root_thread_id && !selected_ids.contains(id) {
+-            continue;
+-        }
+-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM threads WHERE id=?)")
+-            .bind(id.to_string())
+-            .fetch_one(&mut *connection)
+-            .await
+-            .map_err(error)?;
+-        require(exists, "ownership thread state is absent")?;
++
++    // The namespace walk already rejects duplicate physical IDs. Match only
++    // the exact current file or its compressed counterpart, never an older
++    // segment of the same thread or the same name under the other root.
++    let mut current = Vec::with_capacity(retained.len());
++    for header in headers {
++        if let Some(path) = retained.get(&header.owner_id)
++            && (path.as_os_str() == header.path.as_os_str()
++                || path.as_os_str() == header.alternate_path().as_os_str())
++        {
++            retained.remove(&header.owner_id);
++            current.push(header);
++        }
+     }
+-    Ok(())
++    require(
++        retained.is_empty(),
++        "retained ownership thread has no matching current history",
++    )?;
++    Ok(current)
+ }
+
+ async fn validate_state_identity(

@@ -1,0 +1,706 @@
+--- /dev/null
++++ b/codex-rs/state/rollout_images_migrations/0001_images.sql
+@@ -0,0 +1,22 @@
++-- Return unused image pages to the filesystem when their last owner is deleted.
++PRAGMA auto_vacuum = FULL;
++
++CREATE TABLE IF NOT EXISTS images (
++    digest TEXT PRIMARY KEY NOT NULL,
++    bytes BLOB NOT NULL
++);
++
++CREATE TABLE IF NOT EXISTS image_owners (
++    thread_id TEXT NOT NULL,
++    session_id TEXT NOT NULL,
++    digest TEXT NOT NULL REFERENCES images(digest),
++    PRIMARY KEY (thread_id, session_id, digest)
++) WITHOUT ROWID;
++
++CREATE INDEX IF NOT EXISTS image_owners_by_digest ON image_owners(digest);
++
++CREATE TRIGGER IF NOT EXISTS delete_unowned_image AFTER DELETE ON image_owners
++WHEN NOT EXISTS (SELECT 1 FROM image_owners WHERE digest = OLD.digest)
++BEGIN
++    DELETE FROM images WHERE digest = OLD.digest;
++END;
+--- a/codex-rs/state/src/sqlite.rs
++++ b/codex-rs/state/src/sqlite.rs
+@@ -506,6 +506,28 @@
+             DbKind::Queue => &crate::migrations::QUEUE_MIGRATOR,
+             DbKind::ThreadHistory => &crate::migrations::THREAD_HISTORY_MIGRATOR,
+         };
++        let endpoints: &[Option<i64>] = if matches!(spec.kind, DbKind::ThreadHistory) {
++            &[Some(9), Some(10), Some(11)]
++        } else {
++            &[None]
++        };
++        Self::validate_cleanup_reference(connection, migrator, endpoints).await
++    }
++
++    /// Image storage is optional, lives outside SQLite home and is never a deletion target.
++    pub async fn validate_rollout_image_schema(
++        connection: &mut sqlx::SqliteConnection,
++    ) -> anyhow::Result<()> {
++        static IMAGES: sqlx::migrate::Migrator =
++            sqlx_macros::migrate!("./rollout_images_migrations");
++        Self::validate_cleanup_reference(connection, &IMAGES, &[None]).await
++    }
++
++    async fn validate_cleanup_reference(
++        connection: &mut sqlx::SqliteConnection,
++        migrator: &sqlx::migrate::Migrator,
++        endpoints: &[Option<i64>],
++    ) -> anyhow::Result<()> {
+         let schema_sql = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*' ORDER BY type, name";
+         let versions_sql =
+             "SELECT version, checksum, success FROM _sqlx_migrations ORDER BY version";
+@@ -515,11 +537,6 @@
+         let observed_versions: Vec<(i64, Vec<u8>, i64)> = sqlx::query_as(versions_sql)
+             .fetch_all(&mut *connection)
+             .await?;
+-        let endpoints: &[Option<i64>] = if matches!(spec.kind, DbKind::ThreadHistory) {
+-            &[Some(9), Some(10), Some(11)]
+-        } else {
+-            &[None]
+-        };
+         let mut matched = false;
+         for endpoint in endpoints {
+             let reference_migrator = sqlx::migrate::Migrator {
+--- a/codex-rs/thread-store/src/local/bounded_cleanup.rs
++++ b/codex-rs/thread-store/src/local/bounded_cleanup.rs
+@@ -1,5 +1,7 @@
+ #![deny(unsafe_op_in_unsafe_fn, clippy::unwrap_used, clippy::as_conversions)]
+ //! A single guarded physical-manifest cleanup operation for independently qualified callers.
++
++mod rollout_images;
+
+ use super::LocalThreadStore;
+ use chrono::{DateTime, Datelike, Utc};
+@@ -619,6 +621,27 @@
+                 header.recheck()?;
+             }
+         }
++        let state = databases
++            .iter_mut()
++            .find(|database| matches!(database.kind, Kind::State))
++            .ok_or("authoritative state is absent")?;
++        let mut image_roots = guarded_owners;
++        image_roots.extend(history_ids.iter().copied());
++        let ids = rollout_images::affected(
++            &mut state.transaction,
++            &image_roots,
++            &bounded_targets,
++            &retained_alias_headers,
++        )
++        .await?;
++        // Drop coordination before per-thread guards, which reacquire it on release.
++        let _publication = rollout_images::protect_publication(
++            &coordinator,
++            &ids,
++            &image_roots,
++            &retained_alias_headers,
++        )?;
++        let mut images = rollout_images::Observation::acquire(&self.config.sqlite, &request, ids)?;
+         for database in &mut databases {
+             let effect_ids = if matches!(database.kind, Kind::History) {
+                 &history_ids
+@@ -796,6 +819,7 @@
+             }
+             database.pool.close().await;
+         }
++        images.close()?;
+         outcome.detail = format!(
+             "validated native batch committed; historical names preserved if present; {}",
+             if !selected_ids.contains(&request.ownership_scope.root_thread_id) {
+@@ -883,6 +907,7 @@
+     representation: RolloutRepresentation,
+     session_id: String,
+     owner_id: String,
++    image_links: rollout_images::Links,
+     ambiguous_agent_session: bool,
+ }
+ impl RetainedAliasHeader {
+@@ -1722,6 +1747,7 @@
+                     representation,
+                     session_id: metadata.meta.session_id.to_string(),
+                     owner_id: metadata.meta.id.to_string(),
++                    image_links: rollout_images::Links::from_header(id, &metadata.meta),
+                     ambiguous_agent_session: metadata.meta.source.is_non_root_agent()
+                         && (!explicit_session
+                             || metadata.meta.session_id.to_string()
+--- /dev/null
++++ b/codex-rs/thread-store/src/local/bounded_cleanup/rollout_images.rs
+@@ -0,0 +1,496 @@
++//! Image ownership commits before rollout publication. Never infer absence from JSONL bodies.
++use super::{
++    BoundedTarget, PhysicalIdentity, Result, RetainedAliasHeader, error,
++    physical_identity_from_metadata, require,
++};
++use codex_protocol::protocol::SessionMeta;
++use codex_protocol::{SessionId, ThreadId};
++use codex_state::SqliteConfig;
++use futures::TryStreamExt;
++use sqlx::{Sqlite, SqliteConnection, SqlitePool, Transaction};
++use std::collections::{HashMap, HashSet};
++use std::fs::{Metadata, symlink_metadata};
++use std::path::{Path, PathBuf};
++use std::time::Duration;
++
++const FILENAME: &str = "images_1.sqlite";
++
++fn optional_metadata(path: &Path) -> Result<Option<Metadata>> {
++    match symlink_metadata(path) {
++        Ok(metadata) => Ok(Some(metadata)),
++        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
++        Err(e) => Err(error(e)),
++    }
++}
++
++#[cfg(unix)]
++fn existing_store(directory: &Path) -> Result<Option<(PhysicalIdentity, bool)>> {
++    use std::os::unix::fs::MetadataExt;
++    let Some(parent) = optional_metadata(directory)? else {
++        return Ok(None);
++    };
++    require(
++        parent.is_dir() && parent.mode() & 0o077 == 0,
++        "rollout image directory is not private",
++    )?;
++    require(
++        optional_metadata(&directory.join(format!("{FILENAME}-journal")))?.is_none(),
++        "rollout image rollback journal requires reconciliation",
++    )?;
++    let wal_path = directory.join(format!("{FILENAME}-wal"));
++    let wal = optional_metadata(&wal_path)?;
++    let shm = optional_metadata(&directory.join(format!("{FILENAME}-shm")))?;
++    let path = directory.join(FILENAME);
++    let Some(file) = optional_metadata(&path)? else {
++        require(
++            wal.is_none() && shm.is_none(),
++            "orphan rollout image sidecars",
++        )?;
++        return Ok(None);
++    };
++    require(
++        file.is_file() && file.len() > 0 && file.nlink() == 1 && file.mode() & 0o077 == 0,
++        "rollout image database is empty, aliased or not private",
++    )?;
++    let paired = match (wal, shm) {
++        (None, None) => false,
++        (Some(wal), Some(shm)) => {
++            use std::os::unix::fs::FileExt;
++            require(
++                [&wal, &shm]
++                    .into_iter()
++                    .all(|m| m.is_file() && m.nlink() == 1 && m.mode() & 0o077 == 0)
++                    && shm.len() >= 32768,
++                "invalid rollout image sidecars",
++            )?;
++            // Refuse mixed rollback/WAL files before SQLite opens or recovers a journal.
++            let mut versions = [0; 2];
++            std::fs::File::open(&path)
++                .and_then(|f| f.read_exact_at(&mut versions, 18))
++                .map_err(error)?;
++            require(
++                versions == [2, 2],
++                "rollout image sidecars conflict with database format",
++            )?;
++            if wal.len() != 0 {
++                let mut header = [0; 32];
++                std::fs::File::open(&wal_path)
++                    .and_then(|f| f.read_exact_at(&mut header, 0))
++                    .map_err(error)?;
++                require(
++                    matches!(&header[..4], [0x37, 0x7f, 0x06, 0x82 | 0x83]),
++                    "invalid rollout image WAL header",
++                )?;
++            }
++            true
++        }
++        _ => return Err("incomplete rollout image sidecars".into()),
++    };
++    Ok(Some((physical_identity_from_metadata(&file)?, paired)))
++}
++
++#[cfg(not(unix))]
++fn existing_store(_: &Path) -> Result<Option<(PhysicalIdentity, bool)>> {
++    Err("rollout image storage is not qualified on this platform".into())
++}
++
++/// Physical provider IDs need not be the logical thread IDs recorded in image_owners.
++#[derive(Clone, Copy)]
++pub(super) struct Links {
++    owner: ThreadId,
++    physical: ThreadId,
++    session: SessionId,
++    provider: Option<ThreadId>,
++    attached_parent: Option<ThreadId>,
++}
++
++impl Links {
++    pub(super) fn from_header(physical: ThreadId, meta: &SessionMeta) -> Self {
++        Self {
++            owner: meta.id,
++            physical,
++            session: meta.session_id,
++            provider: meta.history_base.map(|base| base.thread_id),
++            attached_parent: if meta.attached_thread {
++                meta.forked_from_id
++            } else {
++                None
++            },
++        }
++    }
++}
++
++#[derive(Default)]
++struct Relationships(HashMap<ThreadId, Vec<ThreadId>>);
++
++impl Relationships {
++    fn link(&mut self, a: ThreadId, b: ThreadId) {
++        self.0.entry(a).or_default().push(b);
++        self.0.entry(b).or_default().push(a);
++    }
++
++    fn include(&mut self, links: Links) {
++        self.link(links.owner, links.physical);
++        self.link(links.owner, links.session.into());
++        for other in [links.provider, links.attached_parent]
++            .into_iter()
++            .flatten()
++        {
++            self.link(links.owner, other);
++        }
++    }
++
++    fn connected(mut self, roots: &HashSet<ThreadId>) -> HashSet<ThreadId> {
++        let mut pending: Vec<_> = roots.iter().copied().collect();
++        let mut connected = HashSet::new();
++        while let Some(id) = pending.pop() {
++            if connected.insert(id)
++                && let Some(neighbors) = self.0.remove(&id)
++            {
++                pending.extend(neighbors);
++            }
++        }
++        connected
++    }
++}
++
++pub(super) async fn affected(
++    state: &mut SqliteConnection,
++    roots: &HashSet<ThreadId>,
++    selected: &[BoundedTarget],
++    retained: &[RetainedAliasHeader],
++) -> Result<HashSet<ThreadId>> {
++    let mut links = Relationships::default();
++    for target in selected {
++        let meta = &target.metadata.meta;
++        links.include(Links::from_header(meta.id, meta));
++    }
++    for header in retained {
++        links.include(header.image_links);
++    }
++    // An attached or spawned thread may have published state before its first rollout.
++    let mut rows = sqlx::query_as::<_,(String,String)>(
++        "SELECT id, attached_thread_parent_id FROM threads WHERE attached_thread_parent_id IS NOT NULL
++         UNION ALL SELECT child_thread_id, parent_thread_id FROM thread_spawn_edges",
++    ).fetch(state);
++    while let Some((a, b)) = rows.try_next().await.map_err(error)? {
++        links.link(
++            ThreadId::from_string(&a).map_err(error)?,
++            ThreadId::from_string(&b).map_err(error)?,
++        );
++    }
++    let ids = links.connected(roots);
++    for header in retained {
++        if ids.contains(&header.image_links.owner) {
++            header.recheck()?;
++        }
++    }
++    Ok(ids)
++}
++
++async fn verify_owners(
++    connection: &mut SqliteConnection,
++    ids: &HashSet<ThreadId>,
++    budget: &Budget,
++) -> Result<()> {
++    SqliteConfig::validate_rollout_image_schema(connection)
++        .await
++        .map_err(error)?;
++    let integrity: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check('image_owners')")
++        .fetch_all(&mut *connection)
++        .await
++        .map_err(error)?;
++    require(
++        integrity == ["ok"],
++        "rollout image ownership index is damaged",
++    )?;
++    // Inspect keys only. The image digest index covers the existence check.
++    let mut rows = sqlx::query_as::<_, (String, String, String, bool)>(
++        "SELECT thread_id, session_id, digest,
++            EXISTS(SELECT 1 FROM images WHERE images.digest = image_owners.digest)
++         FROM image_owners NOT INDEXED",
++    )
++    .fetch(connection);
++    while let Some((thread, session, digest, present)) = rows.try_next().await.map_err(error)? {
++        require(
++            budget.available(),
++            "rollout image owner scan deadline exceeded",
++        )?;
++        let owner = ThreadId::from_string(&thread).map_err(error)?;
++        let namespace = SessionId::from_string(&session).map_err(error)?;
++        require(
++            present
++                && digest.len() == 64
++                && digest
++                    .bytes()
++                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
++                && owner.to_string() == thread
++                && namespace.to_string() == session,
++            "rollout image owner is malformed or its image is missing",
++        )?;
++        require(
++            !ids.contains(&owner) && !ids.contains(&ThreadId::from(namespace)),
++            "affected history owns rollout images",
++        )?;
++    }
++    Ok(())
++}
++
++mod image_wal;
++
++pub(super) fn protect_publication(
++    coordinator: &codex_rollout::WriterLockCoordinator,
++    ids: &HashSet<ThreadId>,
++    guarded: &HashSet<ThreadId>,
++    retained: &[RetainedAliasHeader],
++) -> Result<Option<std::fs::File>> {
++    if ids.is_subset(guarded) {
++        return Ok(None);
++    }
++    let coordination = coordinator
++        .try_acquire_for_cleanup_publication(ids.difference(guarded).copied())
++        .map_err(error)?;
++    for header in retained {
++        if ids.contains(&header.image_links.owner) {
++            require(
++                super::capture_physical_identity(&header.path)? == header.identity,
++                "linked history changed before image publication check",
++            )?;
++        }
++    }
++    Ok(Some(coordination))
++}
++
++type OwnedReader = (SqlitePool, Transaction<'static, Sqlite>);
++
++/// Close the SQLx reader before releasing the VFS mapping, including on unwind.
++struct Reader<'a> {
++    runtime: &'a tokio::runtime::Runtime,
++    held: Option<OwnedReader>,
++}
++
++impl Reader<'_> {
++    fn close(&mut self) -> Result<()> {
++        if let Some((pool, transaction)) = self.held.take() {
++            let result = self.runtime.block_on(transaction.rollback());
++            self.runtime.block_on(pool.close());
++            result.map_err(error)?;
++        }
++        Ok(())
++    }
++}
++impl Drop for Reader<'_> {
++    fn drop(&mut self) {
++        let _ = self.close();
++    }
++}
++
++async fn read_snapshot(
++    sqlite: &SqliteConfig,
++    uri: &Path,
++    remaining: Duration,
++) -> Result<OwnedReader> {
++    let timeout = Duration::from_millis(100);
++    let pool = sqlite
++        .open_image_reader(uri, timeout, remaining)
++        .await
++        .map_err(error)?;
++    match pool.begin().await {
++        Ok(transaction) => Ok((pool, transaction)),
++        Err(e) => {
++            pool.close().await;
++            Err(error(e))
++        }
++    }
++}
++
++#[derive(Clone)]
++struct Budget {
++    deadline: std::time::Instant,
++    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
++}
++
++impl Budget {
++    fn available(&self) -> bool {
++        !self.cancelled.load(std::sync::atomic::Ordering::Relaxed)
++            && std::time::Instant::now() < self.deadline
++    }
++    fn remaining(&self) -> Duration {
++        self.deadline
++            .saturating_duration_since(std::time::Instant::now())
++    }
++}
++
++struct Inspection {
++    budget: Budget,
++    sqlite: SqliteConfig,
++    path: PathBuf,
++    identity: PhysicalIdentity,
++    paired: bool,
++    ids: HashSet<ThreadId>,
++    #[cfg(feature = "fixtures")]
++    request: super::ClosedWorkCleanupRequest,
++}
++
++impl Inspection {
++    fn run(
++        self,
++        ready: std::sync::mpsc::Sender<()>,
++        release: std::sync::mpsc::Receiver<()>,
++    ) -> Result<()> {
++        let runtime = tokio::runtime::Builder::new_current_thread()
++            .enable_time()
++            .build()
++            .map_err(error)?;
++        #[cfg(feature = "fixtures")]
++        if !self.paired {
++            super::fixture_checkpoint(&self.request, "image_handoff")?;
++        }
++        let snapshot = image_wal::Snapshot::acquire(&self.path, self.paired)?;
++        require(
++            self.budget.available(),
++            "rollout image acquisition deadline exceeded",
++        )?;
++        let held = runtime.block_on(read_snapshot(
++            &self.sqlite,
++            &snapshot.uri,
++            self.budget.remaining(),
++        ))?;
++        let mut reader = Reader {
++            runtime: &runtime,
++            held: Some(held),
++        };
++        let (_, transaction) = reader.held.as_mut().ok_or("missing rollout image reader")?;
++        let budget = self.budget.clone();
++        #[cfg(feature = "fixtures")]
++        let budget = if self
++            .request
++            .fixture_control
++            .as_ref()
++            .and_then(|c| c.get("point"))
++            .and_then(serde_json::Value::as_str)
++            == Some("image_scan_deadline")
++        {
++            super::fixture_checkpoint(&self.request, "image_scan_deadline")?;
++            Budget {
++                deadline: budget
++                    .deadline
++                    .min(std::time::Instant::now() + Duration::from_millis(25)),
++                ..budget
++            }
++        } else {
++            budget
++        };
++        let scan = runtime.block_on(async {
++            let progress = budget.clone();
++            transaction
++                .lock_handle()
++                .await
++                .map_err(error)?
++                .set_progress_handler(1000, move || progress.available());
++            verify_owners(transaction, &self.ids, &budget).await?;
++            let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
++                .fetch_one(&mut **transaction)
++                .await
++                .map_err(error)?;
++            require(
++                !self.paired || mode == "wal",
++                "rollout image journal mode changed",
++            )?;
++            sqlx::query_scalar::<_, i64>("PRAGMA page_size")
++                .fetch_one(&mut **transaction)
++                .await
++                .map_err(error)
++        });
++        runtime
++            .block_on(transaction.lock_handle())
++            .map_err(error)?
++            .remove_progress_handler();
++        let page_size = scan?;
++        #[cfg(feature = "fixtures")]
++        super::fixture_checkpoint(&self.request, "image_snapshot")?;
++        snapshot.verify(u32::try_from(page_size).map_err(error)?)?;
++        require(
++            self.budget.available(),
++            "rollout image observation deadline exceeded",
++        )?;
++        require(
++            super::capture_physical_identity(&self.path)? == self.identity,
++            "rollout image database changed during preflight",
++        )?;
++        ready.send(()).map_err(error)?;
++        // The sole sender belongs to the cleanup scope. A disconnected channel also
++        // releases this read transaction on early return or cancellation.
++        let _ = release.recv();
++        let closed = reader.close();
++        snapshot.close()?;
++        closed
++    }
++}
++
++#[derive(Default)]
++pub(super) struct Observation {
++    release: Option<std::sync::mpsc::Sender<()>>,
++    thread: Option<std::thread::JoinHandle<Result<()>>>,
++}
++
++impl Observation {
++    pub(super) fn acquire(
++        sqlite: &SqliteConfig,
++        request: &super::ClosedWorkCleanupRequest,
++        ids: HashSet<ThreadId>,
++    ) -> Result<Self> {
++        let directory = request.codex_home.join("rollout-images");
++        let Some((identity, paired)) = existing_store(&directory)? else {
++            return Ok(Self::default());
++        };
++        let budget = Budget {
++            deadline: std::time::Instant::now() + Duration::from_secs(15),
++            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
++        };
++        let inspection = Inspection {
++            budget: budget.clone(),
++            sqlite: sqlite.clone(),
++            path: directory.join(FILENAME),
++            identity,
++            paired,
++            ids,
++            #[cfg(feature = "fixtures")]
++            request: request.clone(),
++        };
++        let (ready, started) = std::sync::mpsc::channel();
++        let (release, done) = std::sync::mpsc::channel();
++        let thread = std::thread::Builder::new()
++            .name("rollout-image-reader".into())
++            .spawn(move || inspection.run(ready, done))
++            .map_err(error)?;
++        let mut owner = Self {
++            release: Some(release),
++            thread: Some(thread),
++        };
++        if let Err(failure) = started.recv_timeout(budget.remaining()) {
++            budget
++                .cancelled
++                .store(true, std::sync::atomic::Ordering::Relaxed);
++            owner.close()?;
++            return Err(error(failure));
++        }
++        Ok(owner)
++    }
++
++    pub(super) fn close(&mut self) -> Result<()> {
++        drop(self.release.take());
++        if let Some(thread) = self.thread.take() {
++            thread
++                .join()
++                .map_err(|_| "rollout image observation terminated")??;
++        }
++        Ok(())
++    }
++}
++
++impl Drop for Observation {
++    fn drop(&mut self) {
++        let _ = self.close();
++    }
++}
+--- a/codex-rs/rollout/src/writer_lock.rs
++++ b/codex-rs/rollout/src/writer_lock.rs
+@@ -110,14 +110,42 @@
+         thread_id: ThreadId,
+     ) -> io::Result<Option<File>> {
+         let coordination_lock = self.lock_coordination()?;
++        Ok(self
++            .idle_for_publication(thread_id)?
++            .then_some(coordination_lock))
++    }
++
++    /// Protect connected histories whose per-thread lock files are outside the cleanup bound.
++    /// The caller holds its declared writer locks and has already completed long reads.
++    pub fn try_acquire_for_cleanup_publication(
++        &self,
++        threads: impl Iterator<Item = ThreadId>,
++    ) -> io::Result<File> {
++        let coordination = OpenOptions::new()
++            .read(true)
++            .write(true)
++            .open(self.directory.join(COORDINATION_LOCK_FILE))?;
++        coordination.try_lock().map_err(io::Error::from)?;
++        for thread in threads {
++            if !self.idle_for_publication(thread)? {
++                return Err(io::Error::new(
++                    io::ErrorKind::WouldBlock,
++                    "connected rollout image writer is active",
++                ));
++            }
++        }
++        Ok(coordination)
++    }
++
++    fn idle_for_publication(&self, thread_id: ThreadId) -> io::Result<bool> {
+         let path = self.directory.join(format!("{thread_id}.lock"));
+         match OpenOptions::new().read(true).write(true).open(path) {
+             Ok(file) => match file.try_lock() {
+-                Ok(()) => Ok(Some(coordination_lock)),
+-                Err(std::fs::TryLockError::WouldBlock) => Ok(None),
++                Ok(()) => Ok(true),
++                Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+                 Err(std::fs::TryLockError::Error(err)) => Err(err),
+             },
+-            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Some(coordination_lock)),
++            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(true),
+             Err(err) => Err(err),
+         }
+     }
+--- a/codex-rs/state/src/sqlite.rs
++++ b/codex-rs/state/src/sqlite.rs
+@@ -575,6 +575,26 @@
+         Ok(())
+     }
+
++    /// Open the image observer within the caller's remaining acquisition budget.
++    pub async fn open_image_reader(
++        &self,
++        uri: &Path,
++        busy: Duration,
++        remaining: Duration,
++    ) -> Result<SqlitePool, Error> {
++        let options = SqliteConnectOptions::new()
++            .filename(uri)
++            .create_if_missing(false)
++            .read_only(true)
++            .busy_timeout(busy.min(remaining))
++            .log_statements(LevelFilter::Off);
++        SqlitePoolOptions::new()
++            .max_connections(1)
++            .acquire_timeout(remaining)
++            .connect_with(options)
++            .await
++    }
++
+     /// Open an existing Codex SQLite database without creating or modifying it.
+     pub async fn open_read_only_pool(
+         &self,

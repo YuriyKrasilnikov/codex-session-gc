@@ -233,3 +233,36 @@ def test_official_board_channel_upgrade_keeps_one_exact_schema_identity() -> Non
         ("table", "board_templates", "board_templates", template),
         ("table", "channels", "channels", fresh_channels),
     ]
+
+
+def test_history_profile_accepts_new_endpoint_without_invalidating_prior_profile() -> None:
+    document = _document()
+    history = next(
+        item for item in document["databases"] if item["kind"] == DatabaseKind.HISTORY.value
+    )
+    history["variants"].append(
+        {
+            "schema": [["table", "synthetic", "synthetic", "CREATE TABLE synthetic(x,y,z)"]],
+            "migrations": [[9, [1, 2, 3], True], [10, [4], True], [11, [5], True]],
+        }
+    )
+    contract = loader._decode_contract(json.dumps(document).encode())
+    history_contract = next(
+        item for item in contract.databases if item.kind is DatabaseKind.HISTORY
+    )
+    assert {variant.migrations[-1][0] for variant in history_contract.variants} == {9, 10, 11}
+
+
+def test_history_profile_refuses_duplicate_migration_endpoint() -> None:
+    document = _document()
+    history = next(
+        item for item in document["databases"] if item["kind"] == DatabaseKind.HISTORY.value
+    )
+    history["variants"].append(
+        {
+            "schema": [["table", "other", "other", "CREATE TABLE other(x)"]],
+            "migrations": [[9, [8], True]],
+        }
+    )
+    with pytest.raises(loader.ContractRefused):
+        loader._decode_contract(json.dumps(document).encode())

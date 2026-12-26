@@ -74,7 +74,7 @@
 +            .fetch_all(&mut *connection)
 +            .await?;
 +        let endpoints: &[Option<i64>] = if matches!(spec.kind, DbKind::ThreadHistory) {
-+            &[Some(9), Some(10)]
++            &[Some(9), Some(10), Some(11)]
 +        } else {
 +            &[None]
 +        };

@@ -2,129 +2,164 @@
   "archive_sha256": "79c8ea8547e1dd9969f63ef6b76a4fb0d1a024ef36c0c627fbcd2ffb658d9312",
   "archive_url": "https://codeload.github.com/openai/codex/tar.gz/092d3acd6bec3e3a14bdc7e7a2810ab628ab759d",
   "build_qualification": {
-    "build_observations_sha256": "d7181c2877d355d321f21c641c24ec299bf8b57ef5da77dbfeffcd63dcb4da21",
-    "contract_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b",
+    "build_observations_sha256": "ca4435fcaddd9c6a1806f961e0d58b5235e68875332df3970b823227b98683e2",
+    "contract_sha256": "5500d202099782830ef57de081ccf1e7d8bfbf60383eed3f8974ff424e35fadd",
     "dynamic_libraries": [
       "libgcc_s.so.1",
       "libm.so.6",
       "libc.so.6",
       "ld-linux-x86-64.so.2"
     ],
-    "fixture_helper_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-    "helper_bytes": 83850200,
-    "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+    "fixture_helper_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+    "helper_bytes": 84927808,
+    "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
     "native_candidate": {
-      "summary_sha256": "94877367a738fb1cca53cde8325ff219c8aa1ab4ef40510f544010a605dd00d0",
-      "transport": {
-        "asset_id": 866551602,
-        "bytes": 16092867,
-        "sha256": "0722016b9f220147d2bf34d8adfc96baa9bc20b0c5d04a7f5eb1b5c5b78906df"
-      }
+      "summary_sha256": "7b289c62ce14bfc5351a6a6a2ec7110d085246fccfbb299bda1fd48285c50023"
     },
     "partitions": [
       {
-        "cases": 70,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
-        "kind": "batch-full",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "bd8597dd9930a83341178be5670786959f21fccfeb442d979056681087fdbf1f",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
-        "test_source": "native/helper/tests/closed_work_batch.py",
-        "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
+        "cases": 76,
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
+        "kind": "current",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "e8fdfe37622dd25d329ba5feb2aaa3361cc4d0bc9db880df2cec390cb5001b9b",
+        "scope": "Disposable native storage and effect checks.",
+        "test_source": "native/helper/tests/current_contract.py",
+        "test_source_sha256": "deccc7d2b535c9d1a0f9f46f2d4f94e067648c690bd7cc05f56ac394629b4b08"
       },
       {
-        "cases": 69,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
-        "kind": "current",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "05f8c8f9fc3fb83bc15e99aae4980d4b47992b60a21ca4801d53b575e090cdb3",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
-        "test_source": "native/helper/tests/current_contract.py",
-        "test_source_sha256": "d5def1d11121a23f3f4d4ecf0293755382633760cfcd98e1fd8165e1fd66e605"
+        "cases": 70,
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
+        "kind": "batch-full",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "56332faa3b444f9b795f60f4e1b8629df76ffe7528977747863c1738c40f91d9",
+        "scope": "Disposable native storage and effect checks.",
+        "test_source": "native/helper/tests/closed_work_batch.py",
+        "test_source_sha256": "1d7629b77dc892a50376e5430714bc7621dbbdc4b91ed966882f4d95f44a3f06"
       },
       {
         "cases": 24,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "physical",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "144941f84ed73e1ec7f76029c9f7ba19710e3e14605bcc7604e852b6e7c0898e",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "9e343b59a88f9be357e4b434b8cdde2bd2fbdf99c38e82b9615348210b7288e2",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/physical_rollouts.py",
         "test_source_sha256": "b69917f4c114082b2d4d4efce260af9ee5b9137968be71589cbe4362ec2ae662"
       },
       {
         "cases": 22,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "direct",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "179a2bd20500c5f6fc253a02d21376421d883f48045dfdc2996535b6129dd9d5",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "c9895d340aebffdd5bedce881ac4ce6940b2da56b339f2e4c7686df9cc3903f5",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/direct_closed_work.py",
-        "test_source_sha256": "4556ac76aeacb92f8bef45f473aae99091ee9533449b8e44d15b5e0ac8141a43"
+        "test_source_sha256": "44fc43e3e2331b8b8bba3389b8779ac7efd17e9dadc84ecdffd00bff3cf6ca78"
       },
       {
         "cases": 13,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "attached",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
         "result_sha256": "3ba457e5af13bb531f8396b34d1b8ce63d9dff3415e398f00cefe056838bf991",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/attached_cleanup.py",
         "test_source_sha256": "2028b111ac522ac0f6baa5764f023a6ce41920a5bbb01f88939e358eb4df614f"
       },
       {
         "cases": 20,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "guardian",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "6329f76f01a794bbcfd4062e5a54fdf8b8745f2c137b875e82e28081fce0ed8e",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "3d455f4a47cc102a51c3ecb9ed8ad4d9c7b75f68575b2b4f7e22ed904a4274f2",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/guardian_closed_work.py",
-        "test_source_sha256": "c8b36f0e1141e8e8094c464f081232a6a4f7dc15ca1bc4a3bf3ccd0b94dd50de"
+        "test_source_sha256": "232f86a11d8af6ddf843b19002cd8ac9ff7de5a9bd75a73d70ae713e38a5d799"
       },
       {
         "cases": 12,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "session_model_ids",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "8e9e22679612362ca39395c8027e8f9cfdd103a2e1c3f71d691e0e34afd7b84a",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "5bcf437b567e3bcad1bec8765a4c85b62e306224b6e2fda8e45252a96986c878",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/session_model_ids.py",
         "test_source_sha256": "a84d48ecfbd9f50895a4bc9237fddf3b7c9d02bf195c62f398a55ead332ebf6a"
       },
       {
         "cases": 28,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "supplemental",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "52165171ac8070347126423c69a2ecb019be9ee018d20f0cc8b9a8ca3c043f33",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "5d35ab1cd065ce7b49d4c31fcb5721325668bd37d79b9468f08fe1373a02e1ad",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/supplemental_state.py",
         "test_source_sha256": "82202257d7f777f4a5020e4e4d490bf3e56b43b00c91de2f6caf270998882333"
       },
       {
         "cases": 1,
-        "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
         "kind": "keep",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "c00b4d9e680441c0a2654e3fcb45d722a93e13f5ef9d6c7c5dfd5859ccf1330f",
-        "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "21483deeeca1f865f83f409b80cc90d8751d1117b3ce0e51f026703625dd533b",
+        "scope": "Disposable native storage and effect checks.",
         "test_source": "native/helper/tests/keep.py",
         "test_source_sha256": "25603117ed474f1670d60aeb38de33cafa4c3d5eb42cce8309a7a5d80318e9ce"
       },
       {
         "cases": 11,
-        "helper_sha256": "97c123f29a39374c2d016c988d11c1fef23892aa40ba3cf5db7b762ce049ee0e",
+        "helper_sha256": "2195930f14ec05b65d46c804e866cedd7736a712734c998b7286aaeba78567ed",
         "kind": "hook",
-        "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
-        "result_sha256": "1a069c84f0b1f5c9f6b099d90439385f83c8405c1530eb0715f90336c71c9e90",
-        "scope": "Fault injection through the separately built fixture-feature helper, excluded from delivery.",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "ee06494f85436c5d92590dd73de9aabd2264a7dd6250d846518a864652ac2675",
+        "scope": "Interruption and fault injection with the separate fixture-feature helper.",
         "test_source": "native/helper/tests/closed_work_batch.py",
-        "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
+        "test_source_sha256": "1d7629b77dc892a50376e5430714bc7621dbbdc4b91ed966882f4d95f44a3f06"
+      },
+      {
+        "cases": 53,
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
+        "kind": "rollout-images-production",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "fb6828fd497f4553791168c67d8d63a6a5a2dba6effdd0e4d9d961c60a8e7fcb",
+        "scope": "Image ownership, idle and busy WAL peers, page sizes, sidecars and uncertain publication.",
+        "test_source": "native/tests/rollout_images.py",
+        "test_source_sha256": "a8be42a82bf650183103d47cc8f12e5f55b680238acb8277bf4c21b958cef1f4"
+      },
+      {
+        "cases": 68,
+        "helper_sha256": "2195930f14ec05b65d46c804e866cedd7736a712734c998b7286aaeba78567ed",
+        "kind": "rollout-images-fault-test",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "a89428cffd44329f38a99a44d6ec09b2648df2c93854cb7bae72fecd84e65f89",
+        "scope": "Image fixture and barrier cases including WAL handoff, replacement and cancellation with the separate fixture-feature helper.",
+        "test_source": "native/tests/rollout_images.py",
+        "test_source_sha256": "a8be42a82bf650183103d47cc8f12e5f55b680238acb8277bf4c21b958cef1f4"
+      },
+      {
+        "cases": 18,
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
+        "kind": "retained-archive-production",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "bef7c15a226dc156f31cce94f62e95fbd59c5e3fbfe12b792aa0057e99d6e47a",
+        "scope": "Published and uncertain retained history with ordinary and reverted roots.",
+        "test_source": "native/tests/retained_archive.py",
+        "test_source_sha256": "60e7ffa3567cec793af755ed00a14dd935ad2c5a93cf05cc3531d28d84c146fa"
+      },
+      {
+        "cases": 8,
+        "helper_sha256": "2195930f14ec05b65d46c804e866cedd7736a712734c998b7286aaeba78567ed",
+        "kind": "retained-archive-fault-test",
+        "producer_fixture_sha256": "8c64a6730101ff4f9ab578a5d459bad4b6eaf359df2acc36250f87f6aa578496",
+        "result_sha256": "38da88d2772cfc06e8aa5e39f52541842faa7e0473808c49bc3dac2bef45ffba",
+        "scope": "Retained moves, competing files and replacement under fixture-feature dispatch barriers.",
+        "test_source": "native/tests/retained_archive.py",
+        "test_source_sha256": "60e7ffa3567cec793af755ed00a14dd935ad2c5a93cf05cc3531d28d84c146fa"
       }
     ],
-    "qualification_boundary": "Wire 7 and exact local history schema variants 9 and 10 on the matched disposable native fixtures. Stock producer behavior is evaluated separately.",
-    "qualification_identity": "8f857fefee4fbd54fbfe05fa8cd08c23836b5f72b8ad07db32234a9f738b950f"
+    "qualification_boundary": "Wire 7 and local history schemas 9, 10 and 11 on disposable native fixtures. Image checks include bounded WAL and shared-memory cases with idle peers, busy writers and uncertain publication. Retained archive checks cover ordinary and reverted roots. Fault tests use a separate helper excluded from delivery. Stock producer, installed application and release qualification are separate.",
+    "qualification_identity": "e2e2296ff1449e1b842b3e6a2fd750cf20e41d20dddacfb18b4699551dcf0bc4"
   },
   "commit": "092d3acd6bec3e3a14bdc7e7a2810ab628ab759d",
   "compatibility_backports": [
@@ -222,6 +257,38 @@
         }
       ],
       "source_ref": "rust-v0.177.0"
+    },
+    {
+      "patches": [
+        "history-schema-0180.patch"
+      ],
+      "repository": "https://github.com/openai/codex",
+      "scope": "Exact history migration 11 for independent admission of history schema variants 9, 10 and 11.",
+      "source_commit": "1009efd55b938f3e7c7e04d2ca19e4e54b2d389d",
+      "source_files": [
+        {
+          "bytes": 470,
+          "path": "codex-rs/state/thread_history_migrations/0011_thread_items_revision.sql",
+          "sha256": "6d0393fa49f4a3e0e04e1e4621769be8c1746d7dd6fcd874b670732f83def5cf"
+        }
+      ],
+      "source_ref": "rust-v0.178.0"
+    },
+    {
+      "patches": [
+        "zzz-rollout-images.patch"
+      ],
+      "repository": "https://github.com/openai/codex",
+      "scope": "Exact image-store migration used for read-only schema admission before bounded cleanup.",
+      "source_commit": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+      "source_files": [
+        {
+          "bytes": 717,
+          "path": "codex-rs/state/rollout_images_migrations/0001_images.sql",
+          "sha256": "667b27299aea45a503c8bfc1f2f722805672cd05ce4a536a59ffc9f4c63a2d3b"
+        }
+      ],
+      "source_ref": "rust-v0.180.0"
     }
   ],
   "compiler": "rustc 1.99.1 (58cf8f9c3 2026-10-13); Cargo 1.99.1 (5f94df478 2026-08-27); Edition 2024",
@@ -230,9 +297,9 @@
       "archive_sha256": "79c8ea8547e1dd9969f63ef6b76a4fb0d1a024ef36c0c627fbcd2ffb658d9312",
       "inputs": [
         {
-          "bytes": 286032,
+          "bytes": 286051,
           "path": "native/helper/Cargo.lock",
-          "sha256": "980d226cb744f031ef376063e9dfb6c3bd451570b07ce4c06a0d744506ff43ce"
+          "sha256": "5e2cd4dda9c8552d6cef495efa833f68cba6502db7767fc8e31ce2f3f55693c1"
         },
         {
           "bytes": 1849,
@@ -290,9 +357,9 @@
           "sha256": "3aba4c9306607ba973c735f10e883733ce36e39a5eacf30bf193af397baf5b1f"
         },
         {
-          "bytes": 5341,
+          "bytes": 5351,
           "path": "native/patches/existing-cleanup-pool.patch",
-          "sha256": "d9aa93b8e44eeba31b73d0475d117c0dd6e403fa57e09d900230ad33b82ca58a"
+          "sha256": "54b281d7412c111a3fd0874518a08bedf1329ff70a6764acdbfdb2cc6b7869f0"
         },
         {
           "bytes": 2173,
@@ -303,6 +370,11 @@
           "bytes": 164,
           "path": "native/patches/history-schema-0177.patch",
           "sha256": "cd1156a66000839715c7f3a64bbc146e6f304fee1ef5d722a980612e3e8f19ab"
+        },
+        {
+          "bytes": 586,
+          "path": "native/patches/history-schema-0180.patch",
+          "sha256": "8c5118575190d45e4f573180c1c1a3b7eba4dd9fe694acc54721c5b757d9b3e7"
         },
         {
           "bytes": 540,
@@ -378,10 +450,25 @@
           "bytes": 14535,
           "path": "native/patches/zz-keep.patch",
           "sha256": "f7664cc81bc83cbaacb2db818c700252438acbc2bc17218d16e852c6415c0a63"
+        },
+        {
+          "bytes": 25258,
+          "path": "native/patches/zzz-rollout-images.patch",
+          "sha256": "fbc528e26ae9ab474957ca97df4b1d834d3ec10d906a532ede96a25cfe4043ef"
+        },
+        {
+          "bytes": 15360,
+          "path": "native/patches/zzzz-rollout-image-wal.patch",
+          "sha256": "62f1c25864c99bd8779bad978b03326d1c334cb1f888594b0ac3d242213c1e27"
+        },
+        {
+          "bytes": 6538,
+          "path": "native/patches/zzzzz-retained-archive.patch",
+          "sha256": "0e46b3dc74f56a6dad1e85ab2cf1515594a9d9f1d14e628a55ba391c3a3f17bc"
         }
       ]
     },
-    "manifest_sha256": "237b38d798fb29423801c2d1960b23fcdc8da04df24cf74da61332ee26606fde"
+    "manifest_sha256": "3d7de43f305a163bdb2aa8c9c33cb43c4a699111bc427bcc9aec26e68efdd05b"
   },
   "historical_build_qualifications": [
     {
@@ -662,6 +749,131 @@
       ],
       "qualification_boundary": "Disposable native fixture evidence for wire 7 on the observed local host and exact storage contract. No new-binary stock lifecycle, installed-client, or off-host qualification is asserted. Historical witnesses remain attributed to their original binaries.",
       "qualification_identity": "d5bb5f2f864bef0cfa52ca92f9d8174d46b14ee4ef64adcbd7db1e9fc815bcf8"
+    },
+    {
+      "build_observations_sha256": "d7181c2877d355d321f21c641c24ec299bf8b57ef5da77dbfeffcd63dcb4da21",
+      "contract_sha256": "ff696615533aeadc43d62245d73e5a24ec00ebc5a978b84737447566bc979b5b",
+      "dynamic_libraries": [
+        "libgcc_s.so.1",
+        "libm.so.6",
+        "libc.so.6",
+        "ld-linux-x86-64.so.2"
+      ],
+      "fixture_helper_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+      "helper_bytes": 83850200,
+      "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+      "native_candidate": {
+        "summary_sha256": "94877367a738fb1cca53cde8325ff219c8aa1ab4ef40510f544010a605dd00d0",
+        "transport": {
+          "asset_id": 866551602,
+          "bytes": 16092867,
+          "sha256": "0722016b9f220147d2bf34d8adfc96baa9bc20b0c5d04a7f5eb1b5c5b78906df"
+        }
+      },
+      "partitions": [
+        {
+          "cases": 70,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "batch-full",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "bd8597dd9930a83341178be5670786959f21fccfeb442d979056681087fdbf1f",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/closed_work_batch.py",
+          "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
+        },
+        {
+          "cases": 69,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "current",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "05f8c8f9fc3fb83bc15e99aae4980d4b47992b60a21ca4801d53b575e090cdb3",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/current_contract.py",
+          "test_source_sha256": "d5def1d11121a23f3f4d4ecf0293755382633760cfcd98e1fd8165e1fd66e605"
+        },
+        {
+          "cases": 24,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "physical",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "144941f84ed73e1ec7f76029c9f7ba19710e3e14605bcc7604e852b6e7c0898e",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/physical_rollouts.py",
+          "test_source_sha256": "b69917f4c114082b2d4d4efce260af9ee5b9137968be71589cbe4362ec2ae662"
+        },
+        {
+          "cases": 22,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "direct",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "179a2bd20500c5f6fc253a02d21376421d883f48045dfdc2996535b6129dd9d5",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/direct_closed_work.py",
+          "test_source_sha256": "4556ac76aeacb92f8bef45f473aae99091ee9533449b8e44d15b5e0ac8141a43"
+        },
+        {
+          "cases": 13,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "attached",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "3ba457e5af13bb531f8396b34d1b8ce63d9dff3415e398f00cefe056838bf991",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/attached_cleanup.py",
+          "test_source_sha256": "2028b111ac522ac0f6baa5764f023a6ce41920a5bbb01f88939e358eb4df614f"
+        },
+        {
+          "cases": 20,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "guardian",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "6329f76f01a794bbcfd4062e5a54fdf8b8745f2c137b875e82e28081fce0ed8e",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/guardian_closed_work.py",
+          "test_source_sha256": "c8b36f0e1141e8e8094c464f081232a6a4f7dc15ca1bc4a3bf3ccd0b94dd50de"
+        },
+        {
+          "cases": 12,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "session_model_ids",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "8e9e22679612362ca39395c8027e8f9cfdd103a2e1c3f71d691e0e34afd7b84a",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/session_model_ids.py",
+          "test_source_sha256": "a84d48ecfbd9f50895a4bc9237fddf3b7c9d02bf195c62f398a55ead332ebf6a"
+        },
+        {
+          "cases": 28,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "supplemental",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "52165171ac8070347126423c69a2ecb019be9ee018d20f0cc8b9a8ca3c043f33",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/supplemental_state.py",
+          "test_source_sha256": "82202257d7f777f4a5020e4e4d490bf3e56b43b00c91de2f6caf270998882333"
+        },
+        {
+          "cases": 1,
+          "helper_sha256": "aca219224e647c2199e5430f755690d3c09d2df013fc1b6cbec8e641c2524d6e",
+          "kind": "keep",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "c00b4d9e680441c0a2654e3fcb45d722a93e13f5ef9d6c7c5dfd5859ccf1330f",
+          "scope": "Exact local storage and effect checks on matched disposable native fixtures.",
+          "test_source": "native/helper/tests/keep.py",
+          "test_source_sha256": "25603117ed474f1670d60aeb38de33cafa4c3d5eb42cce8309a7a5d80318e9ce"
+        },
+        {
+          "cases": 11,
+          "helper_sha256": "97c123f29a39374c2d016c988d11c1fef23892aa40ba3cf5db7b762ce049ee0e",
+          "kind": "hook",
+          "producer_fixture_sha256": "d0ebb213f7ee35dab247f85a835a6b033f8974544b694864e020e5b9a4b16f93",
+          "result_sha256": "1a069c84f0b1f5c9f6b099d90439385f83c8405c1530eb0715f90336c71c9e90",
+          "scope": "Fault injection through the separately built fixture-feature helper, excluded from delivery.",
+          "test_source": "native/helper/tests/closed_work_batch.py",
+          "test_source_sha256": "b572737994a0f973c56e447867162dd8049e11e42bad1d8ac982bfafe6f725f1"
+        }
+      ],
+      "qualification_boundary": "Wire 7 and exact local history schema variants 9 and 10 on the matched disposable native fixtures. Stock producer behavior is evaluated separately.",
+      "qualification_identity": "8f857fefee4fbd54fbfe05fa8cd08c23836b5f72b8ad07db32234a9f738b950f"
     }
   ],
   "repository": "https://github.com/openai/codex",

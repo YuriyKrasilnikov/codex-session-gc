@@ -46,7 +46,7 @@ def case(name, schema=64):
         with closing(sqlite3.connect(home / "state_5.sqlite")) as db, db:
             db.execute("UPDATE threads SET source=? WHERE id=?", (json.dumps(source), guardian["id"]))
         if schema == 64:
-            d.upgrade(home)
+            d.upgrade(home, expected_history=10)
         request["version"] = 7
         request["deletion_scope"] = [parent]
         d.targets(request)
