@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -38,7 +39,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ResourceClient:
     root.mkdir(mode=0o700)
     registry = Registry.create(service / "registry", ())
     context = registry.provision(
-        Grant("editor", "build", "", frozenset(Right), (root,), frozenset({"A", "B"}))
+        Grant("editor", "build", "", frozenset(Right), (root,), frozenset({"case", "A", "B"}))
     )
     return ResourceClient(registry, context)
 
@@ -48,7 +49,7 @@ def _register(client: ResourceClient, count: int) -> str:
     for index in range(count):
         path = client.registry.path.parent.parent / "output" / f"[red]{index:02d}"
         path.write_bytes(b"+" * (index + 1))
-        paths.append({"path": str(path)})
+        paths.append({"path": str(path), "session": "case"})
     result = client.request(
         "register",
         {
@@ -154,6 +155,81 @@ def test_cancel_and_revoke(client: ResourceClient) -> None:
             _equal(browser.page, None)
             _equal(browser.table.row_count, 0)
             _equal(browser.selection is not None, expected=True)
+
+    asyncio.run(trial())
+
+
+def test_imported_context(client: ResourceClient) -> None:
+    """Keep ambiguous historical names separate from current membership and content."""
+    group = _register(client, 1)
+    root = client.registry.path.parent.parent / "output"
+    source = root / "rollout.jsonl"
+    name = str(root / "[red]00")
+    marker = "synthetic-private-marker"
+    item = {
+        "type": "FileChange",
+        "id": "apply",
+        "status": "completed",
+        "changes": {name: {"type": "add", "content": marker}},
+    }
+    source.write_text(
+        "\n".join(
+            json.dumps(record)
+            for record in [
+                {"type": "session_meta", "payload": {"id": "case"}},
+                {
+                    "type": "event_msg",
+                    "payload": {"type": "item_completed", "turn_id": "t", "item": item},
+                },
+            ]
+        )
+        + "\n"
+    )
+    client.request("history_import", {"session": "case", "path": str(source)})
+    source.unlink()
+    app = Resources(client)
+    browser = app.browser
+
+    async def trial() -> None:
+        async with app.run_test(size=(72, 15)) as pilot:
+            await app.workers.wait_for_complete()
+
+            async def navigate(*keys: str) -> None:
+                for key in keys:
+                    await pilot.press(key)
+                    await app.workers.wait_for_complete()
+
+            await navigate("space")
+            await pilot.press("h")
+            _equal(app.screen.query_one(Input).value, "case")
+            await pilot.click("Button")
+            await app.workers.wait_for_complete()
+            if not browser.selection or not browser.page:
+                pytest.fail("Lost selected group")
+            _equal(browser.selection.key, group)
+            _equal(browser.current()["path"], name)
+            _equal("version_id" in browser.current(), expected=False)
+            _equal(marker in str(browser.page.result), expected=False)
+            await navigate("u")
+            _equal(browser.view.anchor, ("session", "case"))
+            registered = browser.current()["version_id"]
+            await navigate("escape")
+            await pilot.press("f")
+            _equal(app.screen.query_one(Input).value, name)
+            await navigate("enter")
+            _equal(browser.current()["version_id"], registered)
+            await navigate("v")
+            _equal(browser.view.anchor, ("version_id", registered))
+            _equal(browser.current()["session"], "case")
+            await navigate("escape")
+            (root / "[red]00").write_text("changed output")
+            await navigate("r")
+            _equal(browser.current()["version_id"] == registered, expected=False)
+            await navigate("v")
+            _equal(browser.table.row_count, 0)
+            await navigate("escape", "escape", "escape", "v")
+            _equal(browser.table.row_count, 1)
+            _equal(browser.selection.key, group)
 
     asyncio.run(trial())
 
@@ -305,8 +381,101 @@ def test_session_focus(client: ResourceClient) -> None:
                 await pilot.press(key)
                 await app.workers.wait_for_complete()
             _equal(browser.current()["session"], "A")
-            await pilot.press("u")
+            await pilot.press("h")
+            _equal(app.screen.query_one(Input).value, "B")
+            await pilot.press("escape", "u")
             await app.workers.wait_for_complete()
             _equal(browser.view.anchor, ("session", "B"))
+
+    asyncio.run(trial())
+
+
+def test_unclassified_directory(client: ResourceClient) -> None:
+    """Observe unregistered files without attributing them to a project task."""
+    root = client.registry.path.parent.parent / "output"
+    output = root / "no owner"
+    output.write_text("scratch")
+    app = Resources(client)
+    browser = app.browser
+
+    async def trial() -> None:
+        async with app.run_test(size=(64, 14)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("k")
+            app.screen.query_one(Input).value = str(root)
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            _equal(browser.current()["path"], str(output))
+            _equal("producer" in browser.current(), expected=False)
+            _equal(browser.current()["logical_bytes"], 7)
+            await pilot.press("i")
+            _equal(isinstance(app.screen, Evidence), expected=True)
+            await pilot.press("escape", "v")
+            await app.workers.wait_for_complete()
+            _equal(browser.table.row_count, 0)
+            _equal(browser.selection, None)
+
+    asyncio.run(trial())
+    _equal(output.read_text(), "scratch")
+
+
+@pytest.mark.parametrize("first_session", ["A", None])
+def test_shared_group_session(client: ResourceClient, first_session: str | None) -> None:
+    """A plain group and task follow their own claim even when earlier evidence differs."""
+    path = client.registry.path.parent.parent / "output" / "shared"
+    path.write_text("shared")
+    for label, session in (("first", first_session), ("second", "B")):
+        item = {"path": str(path)}
+        if session:
+            item.update(session=session, call="call-" + session, participant=label)
+        client.request(
+            "register",
+            {
+                "request_key": label,
+                "group": label,
+                "task": label,
+                "producer": "compile",
+                "purpose": "scratch",
+                "items": [item],
+            },
+        )
+    app = Resources(client)
+    browser = app.browser
+
+    async def trial() -> None:
+        async with app.run_test(size=(70, 14)) as pilot:
+
+            async def navigate(*keys: str) -> None:
+                for key in keys:
+                    await pilot.press(key)
+                    await app.workers.wait_for_complete()
+
+            async def verify(session: str) -> None:
+                await pilot.press("h")
+                _equal(app.screen.query_one(Input).value, session)
+                await navigate("escape", "u")
+                _equal(browser.view.anchor, ("session", session))
+                await navigate("escape")
+
+            await app.workers.wait_for_complete()
+            await pilot.press("slash")
+            app.screen.query_one(Input).value = "group=second"
+            await navigate("enter", "space")
+            pinned = browser.selection
+            if not pinned:
+                pytest.fail("Missing selection")
+            _equal(browser.view.expression, "")
+            _equal(browser.current()["session"], "B")
+            await verify("B")
+            await navigate("t")
+            _equal(browser.view.anchor, ("task", "second"))
+            await verify("B")
+            if first_session:
+                await pilot.press("slash")
+                app.screen.query_one(Input).value = "participant=first"
+                await navigate("enter")
+                _equal(browser.current()["session"], "B")
+                await verify("A")
+            _equal(browser.selection, pinned)
 
     asyncio.run(trial())

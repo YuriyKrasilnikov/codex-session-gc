@@ -19,6 +19,7 @@ from . import resource_commands
 from .console_display import clean
 from .help_screen import HELP_BINDING, HelpScreen
 from .resource_ui_dialogs import DECISIONS, FILTERS, GUIDE, Evidence, Prompt, decision
+from .resource_ui_plan import Review
 from .resource_ui_view import (
     GROUPING,
     Group,
@@ -27,6 +28,7 @@ from .resource_ui_view import (
     cells,
     columns,
     describe,
+    parse,
     read,
 )
 
@@ -42,12 +44,15 @@ def _cycle(options: tuple[str, ...], current: str) -> str:
 
 
 def _session(item: Record, view: View) -> str:
-    """Use focused evidence before the version's representative claim."""
+    """Follow the selected session, a filtered event, or the displayed claim."""
     if view.anchor and view.anchor[0] == "session":
         return view.anchor[1]
     evidence = item.get("evidence")
     if isinstance(evidence, dict):
-        return str(evidence.get("session") or "")
+        filters = parse(view.expression)
+        event_fields = {"session", "participant", "operation", "confidence", "before", "after"}
+        if (view.anchor and view.anchor[0] in event_fields) or event_fields.intersection(filters):
+            return str(evidence.get("session") or "")
     return str(item.get("session") or "")
 
 
@@ -59,6 +64,8 @@ def _links(item: Record, view: View) -> dict[str, View]:
     if session := _session(item, view):
         links["Session"] = View("Session", "", anchor=("session", session))
     if version := item.get("version_id"):
+        if view.action == "scan":
+            return {"Versions": View("Exact version", "", anchor=("version_id", str(version)))}
         for name, action in (("Claims", "lookup"), ("Events", "events"), ("Uses", "links")):
             links[name] = View(name, "", action, ("version_id", str(version)))
     if target := item.get("target"):
@@ -78,6 +85,11 @@ class Browser(Screen[None]):
         Binding("space", "select_group", "Select"),
         Binding("g", "review", "Review"),
         Binding("d", "decide", "Decision"),
+        Binding("m", "plan", "Plan"),
+        Binding("y", "status", "Status"),
+        Binding("f", "scan('file')", "File"),
+        Binding("k", "scan('directory')", "Directory"),
+        Binding("h", "history", "History"),
         Binding("n", "page(1)", "Next"),
         Binding("p", "page(-1)", "Previous"),
         Binding("r", "refresh_page", "Refresh"),
@@ -111,6 +123,7 @@ class Browser(Screen[None]):
         self.page: Page | None = None
         self.selection: Group | None = None
         self.trail: list[View] = []
+        self.operation = ""
         self.busy = False
         self.writing = False
         self.cancelled = False
@@ -138,6 +151,8 @@ class Browser(Screen[None]):
             return
         view = self.view
         ranking = f"{view.order} {view.direction}" if view.action == "query" else "registry"
+        if view.action == "scan":
+            ranking = "observed metadata"
         if stamp := self.page.result.get("evaluated_at"):
             age = datetime.now(UTC) - datetime.fromisoformat(str(stamp))
             ranking += f" · snapshot {max(0, int(age.total_seconds()))}s"
@@ -162,6 +177,15 @@ class Browser(Screen[None]):
             else "No visible matches · / edit filters · Esc back"
         )
 
+        if page.available and self.selection and self.selection.covers(self.view):
+            self._say("M live plan · D decision · Enter details · N/P pages · H history")
+        elif self.view.action == "history_snapshot":
+            self._say("U session claims · F inspect current file · I coverage")
+        elif self.view.action == "scan":
+            self._say("V exact registered version · Enter metadata · I gaps and totals")
+        elif not page.rows and self.view.title == "Exact version":
+            self._say("No visible registration for this version · Esc back")
+
     def _unavailable(self, message: str) -> None:
         self.page = None
         self.table.clear(columns=True)
@@ -176,6 +200,17 @@ class Browser(Screen[None]):
         """Suspend navigation and writes during one outstanding request."""
         if self.busy and action not in ("back", "context_help"):
             return None
+        if action in ("plan", "decide"):
+            return bool(
+                self.page
+                and self.page.available
+                and self.selection
+                and self.selection.covers(self.view)
+            )
+        if action == "scan":
+            return "scan" in self._actions()
+        if action == "history":
+            return "history_snapshot" in self._actions()
         return super().check_action(action, parameters)
 
     def load_view(self, view: View, *, push: bool = False, mode: ReadMode = "browse") -> None:
@@ -237,7 +272,7 @@ class Browser(Screen[None]):
     def action_page(self, step: int) -> None:
         """Use only cursors returned for the exact request."""
         cursors = self.view.cursors
-        if step > 0 and self.page and (token := self.page.result["cursor"]):
+        if step > 0 and self.page and (token := self.page.result.get("cursor")):
             cursors = (*cursors, str(token))
         elif step < 0 and cursors:
             cursors = cursors[:-1]
@@ -344,6 +379,7 @@ class Browser(Screen[None]):
         self.selection = None
         if self.page:
             self.page = replace(self.page, selection=None)
+        self.refresh_bindings()
         self.query_one("#pin", Static).update("Selection cleared")
 
     def action_review(self) -> None:
@@ -352,6 +388,88 @@ class Browser(Screen[None]):
             self.load_view(self.selection.review, push=True)
         else:
             self._say("Space selects a completed group first")
+
+    def _actions(self) -> list[str]:
+        return cast("list[str]", self.page.capabilities["actions"]) if self.page else []
+
+    def action_scan(self, kind: str) -> None:
+        """Observe only a submitted absolute name or one bounded directory level."""
+        initial = str(self.current().get("path") or "")
+        if kind == "directory" or not initial.isprintable():
+            initial = ""
+        self.app.push_screen(
+            Prompt(
+                f"Inspect {kind}",
+                "Enter an absolute path. Inspect current metadata only. A reported name "
+                "does not identify the current version or its creator. Directory review "
+                "covers up to 100 entries on one level. I shows coverage gaps.",
+                initial,
+            ),
+            lambda value: self._scan(kind, value),
+        )
+
+    def _scan(self, kind: str, value: str | None) -> None:
+        if value:
+            self.load_view(View(kind.title(), "", "scan", (kind, value)), push=True)
+
+    def action_history(self) -> None:
+        """Inspect a selected session as independent context only."""
+        if "history_snapshot" not in self._actions():
+            self._say("No history access for this view")
+            return
+        session = _session(self.current(), self.view)
+        self.app.push_screen(
+            Prompt(
+                "Session ID",
+                "Read imported session evidence only. A path or mention does not prove "
+                "which version was used. No file or history changes.",
+                session,
+            ),
+            self._history,
+        )
+
+    def _history(self, session: str | None) -> None:
+        if session:
+            self.load_view(View("History", "", "history_snapshot", ("session", session)), push=True)
+
+    def action_plan(self) -> None:
+        """Require explicit full selection review before live observation."""
+        if (
+            not self.page
+            or not self.page.available
+            or not self.selection
+            or not self.selection.covers(self.view)
+        ):
+            self._say("G opens the full selection before planning")
+            return
+        actions = self._actions()
+        if "plan" not in actions:
+            self._say("No plan access")
+            return
+        self.app.push_screen(
+            Review(self.client, group=self.selection.key, permitted="confirm" in actions),
+            self._returned,
+        )
+
+    def action_status(self) -> None:
+        """Look up an existing receipt independently of the selection."""
+        self.app.push_screen(
+            Prompt(
+                "Operation ID",
+                "Read the original outcome without repeating the action.",
+                self.operation,
+            ),
+            self._status,
+        )
+
+    def _status(self, operation: str | None) -> None:
+        if operation:
+            self.app.push_screen(Review(self.client, operation=operation), self._returned)
+
+    def _returned(self, operation: str | None) -> None:
+        if operation:
+            self.operation = operation
+            self.action_refresh_page()
 
     def action_decide(self) -> None:
         """Present only permitted decisions and name the entire affected group."""
@@ -388,6 +506,7 @@ class Browser(Screen[None]):
             return
         data.update(group_id=self.selection.key, request_key=uuid.uuid4().hex)
         self.busy = self.writing = True
+        self.refresh_bindings()
         self._say("Recording project decision…")
         self.run_worker(self._record(data))
 
@@ -403,6 +522,7 @@ class Browser(Screen[None]):
             self.action_refresh_page()
             return
         self.busy = self.writing = False
+        self.refresh_bindings()
 
 
 class Resources(App[None]):

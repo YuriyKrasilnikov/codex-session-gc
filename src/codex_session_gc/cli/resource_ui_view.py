@@ -79,9 +79,15 @@ class View:
 
     def request(self) -> Record:
         """Keep contextual selectors separate from mutable filter text."""
+        if self.action == "scan" and self.anchor:
+            kind, name = self.anchor
+            return {"directory": name} if kind == "directory" else {"paths": [name]}
         data: Record = {"limit": SIZE}
         if self.cursors:
-            data["cursor"] = self.cursors[-1]
+            if self.action == "history_snapshot":
+                data["after"] = int(self.cursors[-1])
+            else:
+                data["cursor"] = self.cursors[-1]
         fixed: Record = dict([self.anchor]) if self.anchor else {}
         if self.action != "query":
             if self.action == "links":
@@ -143,11 +149,19 @@ class Page:
 
     def summary(self) -> str:
         """Separate known lengths from uncertainty about space recovery."""
+        if self.view.action == "scan":
+            gaps = "gaps present" if self.result["gaps"] else "no reported gaps"
+            return (
+                f"{self.totals['versions']} versions · {self.totals['logical_bytes']} B known · "
+                f"{gaps}"
+            )
         if totals := self.totals:
             return (
                 f"{totals['count']} versions · {totals['logical_bytes']} B known · "
                 f"{totals['unknown_logical']} unknown · {totals['unknown_last_use']} use unknown"
             )
+        if self.view.action == "history_snapshot":
+            return f"Coverage {clean(self.result['coverage'])} · {len(self.rows)} events · unlinked"
         return f"{len(self.rows)} records here · authorized evidence only"
 
     def selected(self) -> str:
@@ -181,6 +195,9 @@ def read(
         available = client.request("lookup", {"group_id": key, "limit": 1})["complete"] is True
     action = "lookup" if view.action == "links" else view.action
     result = client.request(action, view.request(), cancelled=cancelled)
+    if action == "history_snapshot":
+        result["items"] = result.pop("events")
+        result["cursor"] = result["after"]
     page = Page(view, result, selection, available, capabilities)
     if selecting:
         count = int(str(page.totals["count"]))
@@ -240,6 +257,10 @@ def columns(view: View) -> tuple[str, ...]:
         return (view.grouping.replace("_id", "").title(), "Versions", "Known B", "Key")
     if view.action == "query":
         return ("Name", "State", "Bytes", "Task", "Path")
+    if view.action == "scan":
+        return ("Name", "Status", "Bytes", "Links", "Path")
+    if view.action == "history_snapshot":
+        return ("Operation", "Outcome", "Reported path")
     return ("Kind", "Task / actor", "Evidence")
 
 
@@ -262,6 +283,16 @@ def cells(view: View, item: Record) -> tuple[Text, ...]:
             item["task"],
             item["path"],
         )
+    elif view.action == "scan":
+        values = (
+            str(item["path"]).rsplit("/", 1)[-1],
+            item["status"],
+            item["logical_bytes"],
+            item["links"],
+            item["path"],
+        )
+    elif view.action == "history_snapshot":
+        values = (item["operation"], item["outcome"], item["path"])
     else:
         values = (
             item.get("kind", "claim"),

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from codex_session_gc import sqlite_engine
 from codex_session_gc.cli import resource_ui
-from codex_session_gc.resources import cleanup, maintenance, query
+from codex_session_gc.resources import cleanup, ingestion, maintenance, query
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.inventory import interface as inventory
 from codex_session_gc.resources.registry import MAX_REQUEST, Registry, RegistryError, authorize
@@ -39,6 +39,7 @@ class Action:
 
 _OBSERVE = (Right.OBSERVE,)
 _MANAGE = (Right.OBSERVE, Right.ADMINISTER)
+_IMPORT = (Right.READ_HISTORY, Right.REGISTER)
 ACTIONS = {
     "scan": Action(
         "Observe up to 100 paths or a single directory with optional limit. "
@@ -53,6 +54,22 @@ ACTIONS = {
         read_only=True,
         requires=_OBSERVE,
         handler=query.request,
+    ),
+    "history_import": Action(
+        "Index one authorized session and absolute path. Repeat to continue a bounded batch.",
+        requires=_IMPORT,
+        handler=ingestion.request,
+    ),
+    "history_snapshot": Action(
+        "Read committed evidence for session, paging with after or ranges_after and limit.",
+        read_only=True,
+        requires=(Right.READ_HISTORY, Right.OBSERVE),
+        handler=ingestion.request,
+    ),
+    "history_cancel": Action(
+        "Cancel the current import for session and retain its last committed boundary.",
+        requires=_IMPORT,
+        handler=ingestion.request,
     ),
     "maintenance_usage": Action(
         "Inspect registry storage cost. Optionally include one visible version_id.",
