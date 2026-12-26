@@ -4,6 +4,9 @@ Find a directory with large session histories, inspect one history and leave
 without deleting anything. [Install a verified release](install.md) first.
 Keep reports local because titles, paths and IDs can identify private work.
 
+For project files without a Codex home or session helper, skip to
+[register project files](#register-project-files).
+
 ## Diagnose compatibility
 
 Set these shell variables to the first item in activation’s `mcp_argv` and the
@@ -100,3 +103,79 @@ describes current conditions and cannot be
 executed as a saved plan.
 
 [All guides](index.md) · [Compatibility](compatibility.md) · [Recovery](recovery.md)
+
+## Register project files
+
+Use this route independently of the session commands. Set `GC` to the
+installed `codex-session-gc` executable. Suppose Atlas has generated a report
+and a script in `/work/atlas/out`. Choose a private service directory outside
+the output tree. Use absolute paths without symlinks or parent traversal.
+
+The trusted local operator initializes the registry once and grants rights.
+Repeat `--service-root` for each additional service location, including session
+storage, databases, logs, receipts and temporary service files. The registry
+directory is already excluded.
+
+```sh
+mkdir -m 700 "$HOME/atlas-state"
+DB="$HOME/atlas-state/resources.sqlite"
+"$GC" resources init --registry "$DB" --service-root /work/service/logs
+"$GC" resources grant --registry "$DB" --actor builder --project atlas \
+  --root /work/atlas/out --right observe --right register --right protect
+"$GC" resources discover --registry "$DB" --actor builder
+```
+
+Keep launch arguments and database access under operator control. The actor
+name selects an existing grant. Anyone with direct access to the same account
+and database can act outside this protocol. To allow observation alone, grant
+a separate actor only `--right observe`. Repeat `--root` for additional
+directories and `--session` for permitted session identifiers. Running `grant`
+again replaces the whole grant. To withdraw it, run
+`"$GC" resources revoke --registry "$DB" --actor builder`.
+
+Submit one UTF-8 JSON object on stdin. The CLI reads up to 2,000,000 bytes.
+The normalized action and data must also fit 2,000,000 ASCII characters after
+JSON escaping. Keep metadata short and omit dialogue, commands, output and
+file contents.
+
+```sh
+"$GC" resources register --registry "$DB" --actor builder <<'JSON'
+{
+  "request_key": "build-41-files",
+  "group": "build-41",
+  "task": "build",
+  "producer": "compiler",
+  "purpose": "review build output",
+  "tags": ["reporting"],
+  "review_at": "2027-03-01T00:00:00Z",
+  "items": [{"path": "/work/atlas/out/report"}, {"path": "/work/atlas/out/script"}]
+}
+JSON
+```
+
+Save the returned `group_id` and each accepted `resource_id` and `version_id`.
+Check accepted and rejected item indexes, rejection reasons, `unchecked` and
+`complete`. A complete submission can include rejected files. If a reply is
+lost, repeat the identical request, including its key. Use a new project-wide
+key for every different write.
+
+For more than 256 items, send chunks of up to 256 each. Set `chunked` to
+`true` and report how many items remain in `unchecked`. On each append supply
+the returned `group_id`, original group label, remaining count and a fresh
+key. When the count reaches zero, send `resources complete` with just
+`group_id` and a fresh `request_key`.
+
+Substitute the returned IDs to inspect the group, correct the report's purpose
+and record use by another task. Registration alone does not claim active use.
+
+```sh
+echo '{"group_id":"GROUP_ID"}' | "$GC" resources lookup --registry "$DB" --actor builder
+echo '{"request_key":"edit-41","version_id":"VERSION_ID","decision":"annotate","purpose":"release report"}' |
+  "$GC" resources decide --registry "$DB" --actor builder
+echo '{"request_key":"use-41","version_id":"VERSION_ID","decision":"use","task":"publish"}' |
+  "$GC" resources decide --registry "$DB" --actor builder
+echo '{"version_id":"VERSION_ID"}' | "$GC" resources events --registry "$DB" --actor builder
+```
+
+See [resource tools](mcp.md#resource-tools) for the shared request fields and
+[registry storage](contract.md#shared-resource-registry) for restart behavior.

@@ -33,6 +33,7 @@ from codex_session_gc.cli.main import main
 from codex_session_gc.domain import ThreadId
 from codex_session_gc.execution.closed_work_profile import load_closed_work_contract
 from codex_session_gc.recovery import LaunchStatus, inspect
+from tests import resource_history_witness
 from tests.mcp_native_fixture import (
     CHILD,
     OTHER,
@@ -760,3 +761,51 @@ def test_read_only_policy_observes_native_keep_and_carried_selection(
         assert not receipts.exists() or not list(receipts.glob("*.sqlite"))
 
     asyncio.run(asyncio.wait_for(check(), 120))
+
+
+def test_resource_history_evidence_survives_cleanup(
+    tmp_path: Path, native_helper: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """A failed history import leaves session review and independent cleanup available."""
+    home = tmp_path / "home"
+    paths = make_home(home)
+    evidence = resource_history_witness.stage(home, paths[CHILD])
+    before = logical_rows(home)
+
+    async def check() -> None:
+        async with server(home, native_helper, tmp_path / "receipts") as session:
+            declaration = await prepare(session)
+            result = await call(session, "apply_cleanup", declaration)
+            resource_history_witness.check_private((declaration, result))
+            assert result["outcome"] == "confirmed"
+            assert_native_confirmed(result, home, evidence.history)
+        params = StdioServerParameters(
+            command=sys.executable,
+            env=dict(os.environ),
+            args=[
+                "-m",
+                "codex_session_gc",
+                "resources",
+                "mcp",
+                "--registry",
+                str(evidence.registry),
+                "--actor",
+                "reviewer",
+            ],
+        )
+        async with stdio_client(params) as (read, write), ClientSession(read, write) as client:
+            await client.initialize()
+            snapshot = await call(client, "resource_history_snapshot", {"data": {"session": CHILD}})
+            resource_history_witness.check_private(snapshot)
+            assert snapshot == evidence.snapshot
+
+    asyncio.run(asyncio.wait_for(check(), 90))
+    assert not evidence.history.exists()
+    assert paths[ROOT].is_file()
+    assert paths[OTHER].is_file()
+    assert_selected_effects(before, logical_rows(home))
+    evidence.verify()
+    resource_history_witness.check_private(capfd.readouterr())
+    for artifact in tmp_path.rglob("*"):
+        if artifact.is_file():
+            resource_history_witness.check_private(artifact.read_bytes())
