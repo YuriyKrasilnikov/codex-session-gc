@@ -41,11 +41,23 @@ def _cycle(options: tuple[str, ...], current: str) -> str:
     return options[(options.index(current) + 1) % len(options)]
 
 
+def _session(item: Record, view: View) -> str:
+    """Use focused evidence before the version's representative claim."""
+    if view.anchor and view.anchor[0] == "session":
+        return view.anchor[1]
+    evidence = item.get("evidence")
+    if isinstance(evidence, dict):
+        return str(evidence.get("session") or "")
+    return str(item.get("session") or "")
+
+
 def _links(item: Record, view: View) -> dict[str, View]:
     links = {}
-    for name, field in (("Task", "task"), ("Session", "session"), ("Versions", "resource_id")):
+    for name, field in (("Task", "task"), ("Versions", "resource_id")):
         if value := item.get(field):
             links[name] = View(name, "", anchor=(field, str(value)))
+    if session := _session(item, view):
+        links["Session"] = View("Session", "", anchor=("session", session))
     if version := item.get("version_id"):
         for name, action in (("Claims", "lookup"), ("Events", "events"), ("Uses", "links")):
             links[name] = View(name, "", action, ("version_id", str(version)))

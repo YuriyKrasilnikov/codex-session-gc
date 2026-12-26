@@ -37,7 +37,9 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ResourceClient:
     root = tmp_path / "output"
     root.mkdir(mode=0o700)
     registry = Registry.create(service / "registry", ())
-    context = registry.provision(Grant("editor", "build", "", frozenset(Right), (root,)))
+    context = registry.provision(
+        Grant("editor", "build", "", frozenset(Right), (root,), frozenset({"A", "B"}))
+    )
     return ResourceClient(registry, context)
 
 
@@ -271,5 +273,40 @@ def test_stale_evidence(client: ResourceClient, key: str) -> None:
             _equal(browser.table.row_count, 25)
             if key == "l":
                 _equal("task-0" in [r["task"] for r in browser.page.rows], expected=False)
+
+    asyncio.run(trial())
+
+
+def test_session_focus(client: ResourceClient) -> None:
+    """Follow matching session evidence across multiple claims on the same version."""
+    path = client.registry.path.parent.parent / "output" / "shared"
+    path.write_text("one")
+    for session in ("A", "B"):
+        client.request(
+            "register",
+            {
+                "request_key": session,
+                "group": "same",
+                "task": "test",
+                "producer": "compile",
+                "purpose": "scratch",
+                "items": [{"path": str(path), "session": session, "call": "call-" + session}],
+            },
+        )
+    app = Resources(client)
+    browser = app.browser
+
+    async def trial() -> None:
+        async with app.run_test(size=(70, 14)) as pilot:
+            await app.workers.wait_for_complete()
+            await pilot.press("slash")
+            app.screen.query_one(Input).value = "session=B"
+            for key in ("enter", "enter"):
+                await pilot.press(key)
+                await app.workers.wait_for_complete()
+            _equal(browser.current()["session"], "A")
+            await pilot.press("u")
+            await app.workers.wait_for_complete()
+            _equal(browser.view.anchor, ("session", "B"))
 
     asyncio.run(trial())
