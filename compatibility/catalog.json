@@ -129,6 +129,54 @@
       },
       "manifest_sha256": "980682484805bc4fb4f0af74a4ab7550421ce36da51cc6b7f2ad802f74c209df",
       "version": "0.10.0"
+    },
+    {
+      "catalog_client_version": 1,
+      "decisions": [
+        {
+          "qualification": {
+            "report_sha256": "f9f9d3aa99c906a2649a69563ff0c38cdf66ab1930bcefe07092f7719992b71c",
+            "scope": "Selected stopped child of a persistent local stock Codex CLI 0.178.0 session after archive and unarchive on Ubuntu 26.04 LTS x86_64 with glibc 2.43. V1 legacy, V2 legacy and V2 paginated parent cases used a scripted local provider. Require finished reference publication, verified writer stoppage and no affected image owner. No general live-session, rollback migration or Guardian V3 coverage."
+          },
+          "reason": null,
+          "record_sha256": "5ab7eb00455703c88519a5edfe85da89a45ada09961e2677aba1eb0d279459f1",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "1009efd55b938f3e7c7e04d2ca19e4e54b2d389d",
+              "ref": "refs/tags/rust-v0.178.0"
+            }
+          }
+        },
+        {
+          "qualification": {
+            "report_sha256": "afacbfa89e096bf0f0c39dfd8329548e464422cf8312399b146e713f58b73b2f",
+            "scope": "Selected stopped child of a persistent local stock Codex CLI 0.180.0 session after archive and unarchive on Ubuntu 26.04 LTS x86_64 with glibc 2.43. V1 legacy, V2 legacy and V2 paginated parent cases used a scripted local provider. Require finished reference publication, verified writer stoppage and no affected image owner. No general live-session, rollback migration or Guardian V3 coverage."
+          },
+          "reason": null,
+          "record_sha256": "0b8e5dafd7806503e953f5e0892e7749e03ca7cc2489af978d4f8d90e5d7a324",
+          "state": "supported",
+          "target": {
+            "repository": "openai/codex",
+            "source": {
+              "commit": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+              "ref": "refs/tags/rust-v0.180.0"
+            }
+          }
+        }
+      ],
+      "execution": {
+        "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
+        "native_inputs_sha256": "3d7de43f305a163bdb2aa8c9c33cb43c4a699111bc427bcc9aec26e68efdd05b",
+        "profile_sha256": "5500d202099782830ef57de081ccf1e7d8bfbf60383eed3f8974ff424e35fadd"
+      },
+      "gc_source": {
+        "commit": "c5baaca6fb1f2b7616998e94a0a393562017c261",
+        "ref": "refs/heads/main"
+      },
+      "manifest_sha256": "9e4025b2e09ea76af103e9b13627af27ba5952ab955a801b3df38012e35e18ae",
+      "version": "0.11.0"
     }
   ],
   "records": [
@@ -143,7 +191,15 @@
     {
       "sha256": "d34357f15ad5f5ea94c339a18d51370f098db9147d6c8245145034a7f1916678",
       "size": 6509
+    },
+    {
+      "sha256": "5ab7eb00455703c88519a5edfe85da89a45ada09961e2677aba1eb0d279459f1",
+      "size": 9036
+    },
+    {
+      "sha256": "0b8e5dafd7806503e953f5e0892e7749e03ca7cc2489af978d4f8d90e5d7a324",
+      "size": 11650
     }
   ],
-  "revision": 4
+  "revision": 5
 }
