@@ -235,3 +235,37 @@ Wire version 7 carries a required tagged age policy. `before` carries a canonica
 cutoff; `exact_ids` carries the sorted unique approved per-unit ID ceiling. Deletion
 remains bounded by that ceiling and the reviewed physical targets. An empty admitted
 selection is advisory and creates no receipt.
+
+## Resource access decisions
+
+Resource clients require a project context established by a trusted local
+operator at launch. The grant names an actor and project, a revision, permitted
+roots and independent rights to observe, read selected histories, register,
+change protections, administer registry data and remove resources. A project
+identity is independent of a checkout. A supplied path, project name or session
+ID can only narrow a grant. The host must establish a current session before a
+current-session selector is usable. A missing context grants nothing.
+
+The grant source must reflect revocation to every participating process and use a
+new revision for every change, including a new grant after revocation. Each
+request revalidates the bound revision. A cursor is local to its issuing policy,
+bound to that context and the issued query, and becomes unavailable when the
+grant changes. Cursors and reference tokens are process-local; consumers must
+provide durable storage and authorization for cross-process operation receipts.
+Reference resolution rechecks both the grant and object visibility. Clients
+must filter visibility before search, ordering, totals and pagination, and must
+use the same policy for diagnostics and operation status. A protection or
+consumer unknown to the requester can block removal without identifying that
+consumer. Existing session and MCP registrations receive no resource grants by
+virtue of this contract.
+
+The launch configuration must explicitly supply all service locations, including
+session storage, rollout image database, database and log roots, registry,
+receipts and temporary state. Removal checks reject paths within those locations and conservatively refuse
+any candidate with multiple hard links, without scanning service contents.
+No Codex home is required for a manifest.
+These checks observe current filesystem state; they do not establish a safe
+removal boundary against independent changes. Participating clients must
+coordinate access changes and protections with the eventual executor. A process
+running under the same operating-system account can act outside this protocol;
+this contract is not an operating-system isolation boundary.
