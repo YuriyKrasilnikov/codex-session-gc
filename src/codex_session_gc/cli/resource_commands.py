@@ -43,14 +43,16 @@ _IMPORT = (Right.READ_HISTORY, Right.REGISTER)
 ACTIONS = {
     "scan": Action(
         "Observe up to 100 paths or a single directory with optional limit. "
-        "Use paths (an array of absolute filenames) or directory. No registration or cleanup.",
+        "Use paths (an array of absolute filenames) or directory. This is a current "
+        "observation, not proof of a historical version or creator. No registration or cleanup.",
         read_only=True,
         requires=_OBSERVE,
         handler=inventory.request,
     ),
     "query": Action(
         "Filter, order and group visible versions. Supply filters, group_by, sort, direction, "
-        "fields and limit as needed. Reuse the same parameters with the returned cursor.",
+        "fields and limit as needed. Reuse the same parameters with the returned cursor. "
+        "Results describe recorded evidence and may be stale. Use scan for current observations.",
         read_only=True,
         requires=_OBSERVE,
         handler=query.request,
@@ -61,7 +63,8 @@ ACTIONS = {
         handler=ingestion.request,
     ),
     "history_snapshot": Action(
-        "Read committed evidence for session, paging with after or ranges_after and limit.",
+        "Read committed evidence for session, paging with after or ranges_after and limit. "
+        "Check coverage and attribution. A matching path alone does not identify a file version.",
         read_only=True,
         requires=(Right.READ_HISTORY, Right.OBSERVE),
         handler=ingestion.request,

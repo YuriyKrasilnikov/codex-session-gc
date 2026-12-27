@@ -18,7 +18,9 @@ import pytest
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.history import Coverage
 from codex_session_gc.resources.ingestion import request
-from codex_session_gc.resources.registry import Registry
+from codex_session_gc.resources.inventory.interface import request as scan
+from codex_session_gc.resources.query import request as query
+from codex_session_gc.resources.registry import Registry, version_id
 from codex_session_gc.sqlite_engine import DatabaseError
 
 if TYPE_CHECKING:
@@ -115,6 +117,68 @@ class ImportTest(TestCase):
         _check(_PRIVATE.encode() in self.registry.path.read_bytes(), expected=False)
         with patch("os.read", side_effect=AssertionError):
             _check(self.snapshot()["boundary"], 3)
+
+    def test_reused_path_does_not_transfer_creator(self) -> None:
+        """Separate historical mentions, registration and current replacement."""
+        output = self.path.parent / "output"
+        output.write_text("old")
+        old = version_id(output.stat())
+        declaration = {
+            "group": "build",
+            "task": "job",
+            "producer": "tool",
+            "purpose": "result",
+            "items": [{"path": str(output)}],
+        }
+        self.registry.request(self.actor, "register", {"request_key": "old", **declaration})
+        self.registry.request(
+            self.actor,
+            "decide",
+            {
+                "request_key": "author",
+                "decision": "fact",
+                "version_id": old,
+                "kind": "creation",
+                "source": "claim",
+                "participant": "writer",
+            },
+        )
+        item = _item("first").replace(b'"output"', json.dumps(str(output)).encode())
+        self.path.write_bytes(_HEADER + item + b'{"type":')
+        _check(self.ingest()["coverage"], Coverage.TRUNCATED)
+        history = self.snapshot()
+        events = history["events"]
+        if not isinstance(events, list) or len(events) != 1:
+            raise AssertionError(history)
+        event = events[0]
+        _check(event["path"], str(output))
+        _check(event["actor"], None)
+        _check(event["ambiguous"], 1)
+        _check("version_id" in event, expected=False)
+        _check(history["attribution"], "unverified")
+        _check(history["coverage"], Coverage.TRUNCATED)
+        replacement = output.with_name("replacement")
+        replacement.write_text("new")
+        replacement.replace(output)
+        new = version_id(output.stat())
+        if old == new:
+            raise AssertionError
+        current = scan(self.registry, self.actor, "scan", {"paths": [str(output)]})
+        current_items = current["items"]
+        if not isinstance(current_items, list):
+            raise TypeError(current)
+        _check(current_items[0]["version_id"], new)
+        self.registry.request(self.actor, "register", {"request_key": "new", **declaration})
+        authors = query(self.registry, self.actor, "query", {"filters": {"creator": "writer"}})
+        rows = authors["items"]
+        if not isinstance(rows, list):
+            raise TypeError(authors)
+        _check([row["version_id"] for row in rows], [old])
+        all_versions = query(self.registry, self.actor, "query", {"filters": {"path": str(output)}})
+        rows = all_versions["items"]
+        if not isinstance(rows, list):
+            raise TypeError(all_versions)
+        _check({row["version_id"] for row in rows}, {old, new})
 
     def test_limits(self) -> None:
         """Bound physical and decompressed data independently."""

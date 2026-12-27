@@ -45,7 +45,10 @@ GUIDE = (
     "Use, editing and mentions do not prove creation. Unknown last use is not inactivity. "
     "Known logical bytes sum recorded lengths. Allocation may be shared. Neither proves "
     "recoverable space. Totals count versions once, groups and reasons may overlap. "
-    "Registered observations can be old. R starts a new snapshot at page one. "
+    "Query reads recorded evidence, which can be old. "
+    "F asks for a path for a current observation. "
+    "Check history coverage and attribution separately. "
+    "R starts a new snapshot at page one. "
     "If access changes, reopen from an authorized launcher."
 )
 
