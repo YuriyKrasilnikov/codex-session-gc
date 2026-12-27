@@ -436,18 +436,22 @@ locator only to obtain the component; it independently checks the component,
 helper, profile and native inputs before executing the helper. CI assembles the
 release from those bytes and does not compile the helper.
 
-The acquisition job reads provenance at the event commit. Pull requests fetch
-the declared asset anonymously. On the canonical main branch an isolated job
-uses a repository token with contents write permission to read the asset even
-while its release is a draft. The token stays on the GitHub API origin.
-On pushes and pull requests, acquisition checks the archive size and digest
-before transferring it to the separate read-only qualification job. Manual
-support runs on main check availability with a HEAD request. A checkout with
-no locator takes the staged source route described
+Pull requests check source qualification and validate any declared locator
+without downloading the component. Use the trusted candidate run on main to
+test a reviewed commit before integration. On the canonical main branch an
+isolated job uses a repository token with contents write permission to read
+the asset even while its release is a draft. The token stays on the GitHub API
+origin. Candidate runs and eligible main pushes with a locator check the
+archive size and digest before transferring it to the separate read-only
+qualification job. Support runs on main check availability with a HEAD
+request. Both manual modes require a locator. Eligible main pushes without
+a locator run staged source checks as described
 in [the maintainer guide](../docs/maintaining-compatibility.md#package-construction-and-ci-acceptance).
 
-After the final release asset is public, verify its real acquisition and
-qualification in a pull request. The component can also be checked in a source
+After release, repeat trusted acquisition and qualification before retiring
+any component still referenced by a supported build. Check the public
+download separately for any component distributed to users.
+A maintainer can also check a component in a source
 checkout without running it; the output helper path must be absent:
 
 ```sh

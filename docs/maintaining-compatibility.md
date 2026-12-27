@@ -414,21 +414,25 @@ qualified helper to `test_mcp_native.py`, `test_mcp_disconnect.py` and
 lane. The CI pytest observer makes skipped cases fail their declared partition.
 Rust qualification fixtures are not rebuilt or rerun for Python-only changes.
 
-When the source declares no native transport locator, hosted artifact runs for
-PRs and eligible main pushes take a staged source-only route. The artifact
-workflow skips main pushes limited to the bundled support record or
-`compatibility/**`. Catalog publication has its own workflow. Staged runs
-validate the source qualification but neither acquire nor upload a native component, assemble release outputs, or
-attest an assembly or support record. This route does not qualify native or
-installed interfaces. A declared locator must identify an available release asset in this repository.
-Pull requests acquire it anonymously. An isolated acquisition job on the
-canonical main branch can read an asset from a draft release using a repository
-token with contents write permission. Push and pull request jobs check the
-downloaded size and digest before transferring the component. Manual support
-runs on main check asset availability with a HEAD request. A malformed locator
-or failed acquisition fails the run.
+Every pull request covered by the artifact workflow runs **Staged native
+source checks**. This checks the source, qualification evidence and format
+of any declared locator. It never requests a release asset, even if that
+asset is public. A malformed locator fails the check. A passing source
+check leaves availability, component identity, native execution, installed
+interfaces and attestations unverified.
 
-For a native change with a staged component, a maintainer can dispatch
+An eligible push to main without a locator also runs staged source checks.
+The artifact workflow skips main pushes limited to the bundled support record
+or `compatibility/**`. Catalog publication has its own workflow. With a locator,
+a push to main or a candidate dispatch checks the asset size and digest
+before transferring the component. The isolated acquisition job on main has
+contents write permission to read an asset from a draft release. A support
+dispatch checks availability with a HEAD request and attests the support
+record separately. Both dispatch modes require a locator. If acquisition
+fails, restore the reviewed input and rerun the affected checks. A failed
+download never switches to staged checks.
+
+To qualify a reviewed commit before integration, dispatch
 `artifacts.yml` on the canonical `main` branch with `mode=candidate`.
 Supply the complete reviewed `candidate_sha`, plus the independently checked
 `candidate_archive_sha256` and `candidate_archive_bytes`. The acquisition job

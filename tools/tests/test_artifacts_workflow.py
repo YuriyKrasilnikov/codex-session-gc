@@ -31,10 +31,14 @@ def _acquisition_script() -> str:
     ("event", "mode", "has_transport", "expected", "download", "identity"),
     [
         ("push", "", False, 0, False, "matching"),
-        ("workflow_dispatch", "support", False, 0, False, "matching"),
+        ("workflow_dispatch", "support", False, 1, False, "matching"),
         ("workflow_dispatch", "candidate", False, 1, False, "matching"),
         ("push", "", True, 0, True, "matching"),
-        ("pull_request", "", True, 0, True, "matching"),
+        ("push", "", True, 1, True, "corrupt"),
+        ("workflow_dispatch", "candidate", True, 1, True, "truncated"),
+        ("push", "", True, 22, False, "unavailable"),
+        ("workflow_dispatch", "support", True, 22, False, "unavailable"),
+        ("workflow_dispatch", "candidate", True, 22, False, "unavailable"),
         ("workflow_dispatch", "support", True, 0, False, "matching"),
         ("workflow_dispatch", "candidate", True, 0, True, "matching"),
         ("workflow_dispatch", "candidate", True, 1, False, "wrong_digest"),
@@ -56,7 +60,7 @@ def test_acquisition_routes(  # noqa: PLR0913, PLR0917
     download: bool,  # noqa: FBT001
     identity: str,
 ) -> None:
-    """Absent candidate transport fails and the older routes preserve their behavior."""
+    """Only a staged push can proceed without a locator in the acquisition job."""
     root = tmp_path / "root"
     root.mkdir()
     fake_bin = tmp_path / "bin"
@@ -79,7 +83,8 @@ def test_acquisition_routes(  # noqa: PLR0913, PLR0917
             }
         )
     )
-    (tmp_path / "component").write_bytes(component)
+    delivered = {"corrupt": component[::-1], "truncated": component[:-1]}.get(identity, component)
+    (tmp_path / "component").write_bytes(delivered)
     curl = fake_bin / "curl"
     curl.write_text("""#!/usr/bin/python3
 import os, pathlib, sys
@@ -91,6 +96,8 @@ with open(os.environ['FAKE_LOG'], 'a') as log:
     log.write(' '.join(args) + '\\n')
 if '--header' in args and '@-' in args:
     sys.stdin.read()
+if os.environ['FAKE_IDENTITY'] == 'unavailable' and 'releases/assets/' in args[-1]:
+    raise SystemExit(22)
 if '--head' not in args:
     output = pathlib.Path(args[args.index('--output') + 1])
     source = 'provenance' if 'contents/native/' in args[-1] else 'component'
@@ -142,6 +149,7 @@ if '--head' not in args:
         GITHUB_STEP_SUMMARY=str(tmp_path / "summary"),
         FAKE_LOG=str(tmp_path / "log"),
         FAKE_ROOT=str(tmp_path),
+        FAKE_IDENTITY=identity,
     )
     result = subprocess.run(  # noqa: S603
         ["/bin/bash", "-c", _acquisition_script()], env=env, capture_output=True, check=False
@@ -162,10 +170,65 @@ if '--head' not in args:
     selected = "b" * 40 if mode == "candidate" and event == "workflow_dispatch" else "a" * 40
     if f"?ref={selected}" not in log:
         pytest.fail("source ref differs")
-    if expected != 0 and "releases/assets/" in log:
-        pytest.fail("asset fetched before candidate identity matched")
     if (root / "native-component.tar.gz").exists() != download:
         pytest.fail("component transfer differs")
+    _check_transfer(root, identity, component, log, expected)
+
+
+def _check_transfer(root: Path, identity: str, component: bytes, log: str, expected: int) -> None:
+    if (
+        identity == "truncated"
+        and (root / "native-component.tar.gz").read_bytes() != component[:-1]
+    ):
+        pytest.fail("Expected a download one byte shorter than the declared size")
+    if identity in {"corrupt", "truncated", "unavailable"}:
+        if "releases/assets/" not in log:
+            pytest.fail("Acquisition did not reach the declared asset")
+    elif expected != 0 and "releases/assets/" in log:
+        pytest.fail("asset fetched before candidate identity matched")
+
+
+def test_pull_request_runs_only_staged_source_checks() -> None:
+    """Keep asset acquisition and qualification out of the pull request path."""
+    text = _WORKFLOW.read_text()
+    jobs = text.split("jobs:\n", 1)[1]
+    before, staged = jobs.split("  staged-source:\n", 1)
+    staged, after = staged.split("  attest-artifacts:\n", 1)
+    if "pull_request" in before + after:
+        pytest.fail("Unexpected pull request route outside the source job")
+    if "github.event_name == 'pull_request' ||" not in staged or "always()" not in staged:
+        pytest.fail("A skipped acquisition must still allow the pull request source job")
+    if "contents: read" not in staged or "persist-credentials: false" not in staged:
+        pytest.fail("Source checkout must remain read-only")
+    if "python3 -m tools.ci_native --route" not in staged:
+        pytest.fail("Source checks must validate a declared locator")
+    if any(step in staged for step in ("curl ", "GC_ACQUIRE_TOKEN", "upload-artifact", "attest@")):
+        pytest.fail("Staged source checks must not acquire or publish assets")
+
+
+def test_candidate_validation_dependencies() -> None:
+    """Inspect declared gates separately from hosted execution of the job graph."""
+    text = _WORKFLOW.read_text()
+    acquire, rest = text.split("  acquire-native:\n", 1)[1].split("  matched-artifacts:\n", 1)
+    matched, rest = rest.split("  stock-lifecycle:\n", 1)
+    stock = rest.split("  staged-source:\n", 1)[0]
+    if (
+        "needs: validate-candidate-dispatch" not in acquire
+        or "!cancelled()" not in acquire
+        or "github.event_name == 'push' ||" not in acquire
+        or "inputs.mode == 'support' ||" not in acquire
+        or "inputs.mode == 'candidate' && needs.validate-candidate-dispatch.result == 'success'"
+        not in acquire
+    ):
+        pytest.fail("Acquisition must require dispatch validation only for candidates")
+    dependencies = "needs: [validate-candidate-dispatch, acquire-native]"
+    if dependencies not in matched or dependencies not in stock:
+        pytest.fail("A candidate job lost the dispatch validation dependency")
+    guard = "github.event_name == 'workflow_dispatch' && needs.validate-candidate-dispatch.result"
+    if f"{guard} != 'success'" not in matched or "always()" not in matched:
+        pytest.fail("Qualification must reject an unvalidated candidate without blocking a push")
+    if "needs.validate-candidate-dispatch.result == 'success'" not in stock:
+        pytest.fail("Stock checks must require validated dispatch")
 
 
 def test_candidate_checkout_is_uncredentialed_and_no_candidate_release_upload() -> None:
@@ -228,7 +291,7 @@ def test_candidate_dispatch_identity(candidate: str, workflow: str, *, accepted:
 def test_stock_fixture_is_acquired_without_candidate_code_and_is_optional() -> None:
     """The pinned fixture crosses jobs only through the verified acquisition."""
     text = _WORKFLOW.read_text()
-    acquire = text.split("  acquire-native:\n", 1)[1].split("  acquire-native-readonly:\n", 1)[0]
+    acquire = text.split("  acquire-native:\n", 1)[1].split("  matched-artifacts:\n", 1)[0]
     fixture = acquire.split("      - name: Acquire the pinned guard fixture", 1)[1]
     if "inputs.fixture_asset_id != ''" not in fixture:
         pytest.fail("fixture acquisition is no longer optional")
