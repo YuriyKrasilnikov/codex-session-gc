@@ -4,8 +4,8 @@ Find a directory with large session histories, inspect one history and leave
 without deleting anything. [Install a verified release](install.md) first.
 Keep reports local because titles, paths and IDs can identify private work.
 
-For project files without a Codex home or session helper, skip to
-[register project files](#register-project-files).
+Project file tools are not included in v0.10.0. If your installed version
+includes them, you can instead [register project files](#register-project-files).
 
 ## Diagnose compatibility
 
@@ -106,6 +106,8 @@ executed as a saved plan.
 
 ## Register project files
 
+Project file tools are not included in v0.10.0.
+
 Use this route independently of the session commands. Set `GC` to the
 installed `codex-session-gc` executable. Suppose Atlas has generated a report
 and a script in `/work/atlas/out`. Choose a private service directory outside
@@ -182,6 +184,8 @@ See [resource tools](mcp.md#resource-tools) for the shared request fields and
 
 ## Review registered files
 
+Project file tools are not included in v0.10.0.
+
 Give a reviewer access to the output directory. The reviewer can inspect
 records and save a plan. This grant cannot change Keep or remove files.
 
@@ -212,6 +216,8 @@ the project's own classifications. Unknown last use does not imply inactivity.
 A review date is a reminder, never automatic permission to remove a file.
 
 ## Optional history evidence
+
+Project file tools are not included in v0.10.0.
 
 Skip this step for a supplied manifest. To investigate older work, choose a
 specific session and an absolute rollout path. For example, suppose the

@@ -161,6 +161,8 @@ keep the receipt and use the
 
 ## Resource tools
 
+Project file tools are not included in v0.10.0.
+
 After [creating a registry and a grant](getting-started.md#register-project-files),
 configure a separate stdio launch with the operator's absolute executable and
 database paths. No Codex home, session helper or MCP Tasks negotiation is

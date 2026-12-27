@@ -282,6 +282,8 @@ Keep marks in the matched native helper.
 
 ## Finished build outputs
 
+Project file tools are not included in v0.10.0.
+
 A project can remove selected regular files from a completed job through
 the resource CLI, terminal or MCP. It needs a registry and an operator who controls the job
 until the final outcome, including after a disconnect. Review and removal
