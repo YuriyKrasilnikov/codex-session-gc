@@ -17,6 +17,7 @@ from codex_session_gc.resources.access import Grant, Right
 from codex_session_gc.resources.registry import Registry
 from codex_session_gc.resources.registry._manifest import MAX_ITEMS
 from tools.resource_workloads.__main__ import Shape, generate
+from tools.resource_workloads.trial import _p95
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 type Record = dict[str, object]
 type Expected = tuple[str, str, int]
 PAGE_SIZE = 100
+P95_SERIES_SIZE = 20
 
 
 def _fail() -> Never:
@@ -150,13 +152,57 @@ def verify_page(response: Record, expected: list[Expected], offset: int) -> None
         _fail()
 
 
+def verified_first_page(client: ResourceClient, expected: list[Expected]) -> tuple[Record, float]:
+    """Time one first-page request and verify it outside the timed interval."""
+    response, seconds = _timed(client, "query", {"sort": "path", "limit": PAGE_SIZE})
+    verify_page(response, expected, 0)
+    return response, seconds
+
+
+def validate_samples(samples: int) -> None:
+    """Reject an empty measurement series."""
+    if samples < 1:
+        msg = "samples must be positive"
+        raise ValueError(msg)
+
+
+def measure_first_page_series(
+    client: ResourceClient, expected: list[Expected], samples: int
+) -> Record:
+    """Measure verified repeats under uncontrolled local cache conditions."""
+    validate_samples(samples)
+    durations = []
+    identity: tuple[str, str] | None = None
+    for _ in range(samples):
+        response, seconds = verified_first_page(client, expected)
+        snapshot = response["snapshot"]
+        membership = response["membership_digest"]
+        if (
+            not isinstance(snapshot, str)
+            or not snapshot
+            or not isinstance(membership, str)
+            or not membership
+        ):
+            _fail()
+        current = (snapshot, membership)
+        if identity is None:
+            identity = current
+        elif current != identity:
+            _fail()
+        durations.append(seconds)
+    return {
+        "first_page_seconds": durations,
+        "diagnostic_p95_seconds": _p95(durations) if samples == P95_SERIES_SIZE else None,
+        "cache_conditions": "repeated requests with uncontrolled cache state",
+        "acceptance": "not assessed",
+    }
+
+
 def measure_queries(client: ResourceClient, expected: list[Expected]) -> Record:
     """Time pages, a version filter and lookup in separate windows."""
     options: Record = {"sort": "path", "limit": PAGE_SIZE}
-    first, first_seconds = _timed(client, "query", options)
-    verify_page(first, expected, 0)
-    repeat, repeat_seconds = _timed(client, "query", options)
-    verify_page(repeat, expected, 0)
+    first, first_seconds = verified_first_page(client, expected)
+    _, repeat_seconds = verified_first_page(client, expected)
     second_seconds: float | None = None
     if first["cursor"]:
         second, second_seconds = _timed(client, "query", {**options, "cursor": first["cursor"]})
@@ -177,8 +223,10 @@ def measure_queries(client: ResourceClient, expected: list[Expected]) -> Record:
     }
 
 
-def run(*, objects: int, size: int, lines: int) -> Record:
+def run(*, objects: int, size: int, lines: int, samples: int | None = None) -> Record:
     """Generate fresh inputs and measure a registration and query slice."""
+    if samples is not None:
+        validate_samples(samples)
     with TemporaryDirectory() as directory:
         root = Path(directory)
         fixture = root / "fixture"
@@ -197,14 +245,17 @@ def run(*, objects: int, size: int, lines: int) -> Record:
         registry = Registry.create(service / "registry", ())
         context = registry.provision(Grant("owner", "project", "", frozenset(Right), (fixture,)))
         expected, seconds = register(ResourceClient(registry, context), entries)
-        return {
+        workload: Record = {
             "objects_registered": len(expected),
             "unknown_declarations": unknown,
             "known_bytes": sum(length for _, length in entries),
             "events_processed": 0,
             "registration_seconds": seconds,
-            **measure_queries(ResourceClient(registry, context), expected),
         }
+        client = ResourceClient(registry, context)
+        if samples is not None:
+            return {**workload, **measure_first_page_series(client, expected, samples)}
+        return {**workload, **measure_queries(client, expected)}
 
 
 def main() -> None:
@@ -213,8 +264,11 @@ def main() -> None:
     parser.add_argument("--objects", type=int, default=1000)
     parser.add_argument("--size", type=int, default=4096)
     parser.add_argument("--lines", type=int, default=0)
+    parser.add_argument(
+        "--samples", type=int, help="measure this many verified first-page requests"
+    )
     args = parser.parse_args()
-    report = run(objects=args.objects, size=args.size, lines=args.lines)
+    report = run(objects=args.objects, size=args.size, lines=args.lines, samples=args.samples)
     json.dump(report, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
 
