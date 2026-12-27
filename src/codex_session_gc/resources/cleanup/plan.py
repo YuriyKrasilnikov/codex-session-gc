@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from codex_session_gc.resources.access import AccessDeniedError, Right
 from codex_session_gc.resources.attempts import Target
 from codex_session_gc.resources.inventory import Decision
+from codex_session_gc.resources.inventory.planning import membership_checksum
 from codex_session_gc.resources.inventory.registered import registered_planner
 from codex_session_gc.resources.registry import authorize, no_hidden_claims, visible_versions
 
@@ -162,6 +163,9 @@ class Plan:
             "plan_id": self.key,
             "group_id": self.group,
             "digest": self.digest(),
+            "membership_checksum": membership_checksum(
+                (entry.path, entry.observed) for entry in self.entries
+            ),
             "action": "unlink_one_name",
             "max_claims": _MAX_CLAIMS,
             "read_budget_bytes": self.read_budget_bytes,

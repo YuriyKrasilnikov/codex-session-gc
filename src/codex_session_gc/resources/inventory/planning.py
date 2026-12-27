@@ -112,9 +112,15 @@ class Review:
 
 
 def _membership(items: tuple[ReviewItem, ...]) -> str:
-    return _checksum(
-        [(item.claim.path, item.binding and item.binding.version_id) for item in items]
+    return membership_checksum(
+        (str(item.claim.path), item.binding.version_id if item.binding is not None else None)
+        for item in items
     )
+
+
+def membership_checksum(entries: Iterable[tuple[str, str | None]]) -> str:
+    """Identify ordered names and observed versions, independently of decisions."""
+    return _checksum(list(entries))
 
 
 def _digest(
