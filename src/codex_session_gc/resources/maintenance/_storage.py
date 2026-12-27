@@ -132,6 +132,7 @@ class Storage:
             "journal_mode": self.mode,
             **sidecars(path),
             "journal_reserve_bytes": self.journal_reserve,
+            "journal_reserve_limit_bytes": _MAX_JOURNAL,
             "temporary_reserve_bytes": self.temporary_reserve,
             "temporary_peak_bytes": None,
             "physical_index_bytes": None,

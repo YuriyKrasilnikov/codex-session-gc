@@ -555,8 +555,16 @@ raising the requested budget. For `disk_space`, restore free capacity first.
 
 SQLite limits database growth to 1 MiB during the operation. Its journal size
 setting cannot cap peak transaction writes. The preflight therefore reserves
-journal space for every page including permitted growth and overhead, up to
-64 MiB. Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
+journal space for every page including permitted growth and overhead. The
+reported `journal_reserve_bytes` is this conservative calculation, and
+`journal_reserve_limit_bytes` is its 64 MiB ceiling. For a visible version in
+preview or apply, if selection completes and the journal mode is supported,
+exceeding that ceiling stops the operation with `journal_limit` before erasure.
+An incomplete selection or unsupported journal mode takes precedence. General
+`maintenance_usage` reports these values without evaluating a selection.
+Neither value measures the peak journal or WAL size. The reported sidecar sizes
+are observations at specific points, and `temporary_peak_bytes` remains unknown.
+Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
 the ceiling is 15,844 existing pages. Even a single description can trigger
 `journal_limit`. A larger temporary budget cannot override it. Keep the
 registry intact and defer erasure until an authorized reduction in page count
