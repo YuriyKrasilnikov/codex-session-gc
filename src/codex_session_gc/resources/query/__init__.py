@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from concurrent.futures import CancelledError
 from contextlib import contextmanager
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from codex_session_gc.resources.access import Right
 from codex_session_gc.resources.registry import authorize
@@ -191,13 +191,13 @@ def request(
         filters = _filters(data)
         check_versions = _check_versions(data)
         db.row_factory = Row
-        revision = snapshot(session)
+        observed = snapshot(session, cast("str | None", filters["version_id"]))
+        revision = observed.digest
         selection = {
             k: v for k, v in data.items() if k not in {"cursor", "limit", "check_versions"}
         }
         binding = digest([context.actor, context.project, context.revision, revision, selection])
         page = _page(data, binding)
-        result = page.collect(
-            session, rows(session, filters, page.grouping), data.get("cursor"), check_versions
-        )
+        stream = () if observed.exact_visible is False else rows(session, filters, page.grouping)
+        result = page.collect(session, iter(stream), data.get("cursor"), check_versions)
         return {**result, "snapshot": revision}
