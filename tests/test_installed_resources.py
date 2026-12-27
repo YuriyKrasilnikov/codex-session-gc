@@ -16,12 +16,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.types import TextContent
 
 from codex_session_gc._version import __file__ as version_file
 from codex_session_gc._version import __version__
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from mcp.types import CallToolResult
 
 type Reply = dict[str, Any]
 _OPERATION = {"operation_id": "finished-build"}
@@ -94,6 +97,13 @@ async def _request(session: ClientSession, action: str, data: Reply) -> Reply:
     return dict(result.structured_content)
 
 
+def _unavailable(result: CallToolResult) -> None:
+    _equal(result.is_error, expected=True)
+    _equal(result.structured_content, None)
+    message = "Error executing tool resource_status: Resource unavailable"
+    _equal(result.content, [TextContent(type="text", text=message)])
+
+
 async def _review(session: ClientSession, report: Path, scratch: Path) -> tuple[Reply, str]:
     batch = await _request(
         session,
@@ -146,6 +156,16 @@ async def _exercise(client: _Launch, report: Path, scratch: Path) -> None:
         denied = await reader.call_tool("resource_confirm", {"data": approval})
         _equal(denied.is_error, expected=True)
         _equal(await _request(reader, "status", _OPERATION), receipt)
+        _equal(await client.cli("revoke"), {"revoked": True})
+        denied = await reader.call_tool("resource_status", {"data": _OPERATION})
+        _unavailable(denied)
+        await client.cli("grant", *grant)
+        stale = await reader.call_tool("resource_status", {"data": _OPERATION})
+        _unavailable(stale)
+    async with _connection(client) as reconnected:
+        _equal(await _request(reconnected, "status", _OPERATION), receipt)
+        _equal(await asyncio.to_thread(report.read_text), "keep")
+        _equal(await asyncio.to_thread(scratch.exists), expected=False)
 
 
 def test_finished_outputs(tmp_path: Path) -> None:
