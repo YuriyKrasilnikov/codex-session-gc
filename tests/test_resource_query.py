@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import CancelledError
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from unittest.mock import patch
@@ -15,12 +16,16 @@ import pytest
 from codex_session_gc.resources import query as query_module
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.query import query_fields, query_options, request
+from codex_session_gc.resources.query._page import Page
 from codex_session_gc.resources.registry import Registry, RegistryError, reserve_version, version_id
+from codex_session_gc.sqlite_engine import connect
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_session_gc.resources.access import AccessContext
+    from codex_session_gc.resources.query._page import Stream
+    from codex_session_gc.resources.registry._model import Session
 
 type Object = dict[str, object]
 
@@ -646,3 +651,61 @@ def test_empty_version_query_still_checks_cursor_and_rights(workspace: _Workspac
         work.registry.revoke(work.context.actor)
         with pytest.raises(AccessDeniedError):
             work.query(filters={"version_id": "absent"})
+
+
+@pytest.mark.parametrize("grouping", [None, "task"])
+def test_revocation_after_page_construction_denies_response(
+    workspace: _Workspace, grouping: str | None
+) -> None:
+    """A grant withdrawn after ranking is checked before releasing the page."""
+    work = workspace
+    with closing(connect(work.registry.path)) as db:
+        mode = db.execute("PRAGMA journal_mode=WAL").fetchone()
+        if mode != ("wal",):
+            raise AssertionError(mode)
+    kept, other = work.write("kept", 1), work.write("other", 2)
+    work.register(kept, other)
+    work.decide(kept, "keep")
+    reader = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("fresh-reader", "primary", "", frozenset({Right.OBSERVE}), (work.root,))
+        ),
+        work.root,
+    )
+    options: Object = {"limit": 1}
+    if grouping is None:
+        options["sort"] = "path"
+    else:
+        options["group_by"] = grouping
+    baseline = work.query(**options)
+    if not _items(baseline) or _totals(baseline)["count"] != len((kept, other)):
+        raise AssertionError(baseline)
+    if not grouping and not any(row["keep"] for row in _items(work.query())):
+        raise AssertionError(baseline)
+    original = Page.collect
+    revoked = False
+
+    def revoke_after_collection(
+        page: Page,
+        session: Session,
+        stream: Stream,
+        cursor: object,
+        check_versions: frozenset[str] | None,
+    ) -> Object:
+        nonlocal revoked
+        result = original(page, session, stream, cursor, check_versions)
+        work.registry.revoke(work.context.actor)
+        revoked = True
+        return result
+
+    with patch.object(Page, "collect", revoke_after_collection), pytest.raises(AccessDeniedError):
+        work.query(**options)
+    if not revoked:
+        raise AssertionError
+    fresh = reader.query(**options)
+    for key in ("items", "totals", "membership_digest", "snapshot"):
+        if fresh[key] != baseline[key]:
+            raise AssertionError(fresh)
+    if not any(row["keep"] for row in _items(reader.query())):
+        raise AssertionError(fresh)

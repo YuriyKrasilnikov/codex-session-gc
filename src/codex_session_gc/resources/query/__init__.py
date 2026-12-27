@@ -200,4 +200,8 @@ def request(
         page = _page(data, binding)
         stream = () if observed.exact_visible is False else rows(session, filters, page.grouping)
         result = page.collect(session, iter(stream), data.get("cursor"), check_versions)
-        return {**result, "snapshot": revision}
+    # The page was built under the original snapshot. Recheck its launch grant
+    # after releasing that snapshot and before returning any of its contents.
+    with registry.read() as db, _cancellable(db, cancelled):
+        authorize(db, context, Right.OBSERVE)
+    return {**result, "snapshot": revision}
