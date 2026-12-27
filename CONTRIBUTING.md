@@ -84,6 +84,19 @@ independently and keep these values with each result.
 
 #### Correctness before timing
 
+For an initial application measurement, run
+`python -m tools.resource_workloads.application --objects 100001 --size 16777216`.
+It generates a fresh many-file fixture in a temporary directory. Each known
+file is registered in a completed group of at most 256 files. It checks the
+first two pages and totals, a version filter and a point lookup. The registration
+time sums registration and completion request durations. Fixture generation,
+validation and group lookup are outside that sum. Page, repeated first-page,
+second-page, filter and lookup request durations are reported separately.
+The report contains aggregate values. Unknown-size declarations have no file
+and are counted separately. Registration creates registry events. History import
+and Keep decisions are not measured. This slice does not qualify cold-cache
+performance, the full profile, or its limits.
+
 `manifest.jsonl` is usable alone. Adapt these synthetic inputs to the application
 interfaces. `oracle.jsonl` derives declared coverage and decisions separately
 from any scanner or importer. Each object belongs to long-run, object zero also
