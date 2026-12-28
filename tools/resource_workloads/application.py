@@ -7,15 +7,19 @@ import argparse
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from itertools import batched
 from pathlib import Path
+from sqlite3 import SQLITE_BUSY, SQLITE_LOCKED
 from tempfile import TemporaryDirectory
+from threading import Event
 from typing import TYPE_CHECKING, Never, cast
 
 from codex_session_gc.cli.resource_commands import ResourceClient
-from codex_session_gc.resources.access import Grant, Right
+from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.registry import Registry
 from codex_session_gc.resources.registry._manifest import MAX_ITEMS
+from codex_session_gc.sqlite_engine import OperationalError
 from tools.resource_workloads.__main__ import Shape, generate
 from tools.resource_workloads.trial import _p95
 
@@ -223,10 +227,277 @@ def measure_queries(client: ResourceClient, expected: list[Expected]) -> Record:
     }
 
 
-def run(*, objects: int, size: int, lines: int, samples: int | None = None) -> Record:
+def _sqlite_contention(error: OperationalError) -> bool:
+    code = getattr(error, "sqlite_errorcode", None)
+    return type(code) is int and code & 0xFF in (SQLITE_BUSY, SQLITE_LOCKED)
+
+
+def _validate_receipt(receipt: object, operation: Record) -> Record:
+    if (
+        not isinstance(receipt, dict)
+        or set(receipt) != {"request_key", "count"}
+        or receipt["request_key"] != operation["request_key"]
+        or type(receipt["count"]) is not int
+        or receipt["count"] != 1
+    ):
+        _fail()
+    return cast("Record", receipt)
+
+
+def concurrent_calls(
+    reader: ResourceClient, writer: ResourceClient, expected: list[Expected], operation: Record
+) -> tuple[float, float, float, float, Record | None, Record | None, str]:
+    """Measure two calls and retain a refusal without hiding other failures."""
+    started = Event()
+    calls = 0
+
+    def progress() -> bool:
+        nonlocal calls
+        calls += 1
+        if calls > 1:
+            started.set()
+        return False
+
+    def read() -> tuple[float, float, Record | None]:
+        begin = time.perf_counter()
+        try:
+            response = reader.request(
+                "query", {"sort": "path", "limit": PAGE_SIZE}, cancelled=progress
+            )
+            end = time.perf_counter()
+        except OperationalError as error:
+            if not _sqlite_contention(error):
+                raise
+            return begin, time.perf_counter(), None
+        finally:
+            started.set()
+        verify_page(response, expected, 0)
+        return begin, end, response
+
+    def write() -> tuple[float, float, Record | None, str]:
+        started.wait()
+        begin = time.perf_counter()
+        try:
+            receipt = writer.request("decide", operation)
+            end = time.perf_counter()
+        except AccessDeniedError:
+            return begin, time.perf_counter(), None, "access_refused"
+        except OperationalError as error:
+            if not _sqlite_contention(error):
+                raise
+            return begin, time.perf_counter(), None, "sqlite_busy_or_locked"
+        return begin, end, _validate_receipt(receipt, operation), "acknowledged"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        reading = pool.submit(read)
+        writing = pool.submit(write)
+        read_start, read_end, observed = reading.result()
+        write_start, write_end, receipt, outcome = writing.result()
+    return read_start, read_end, write_start, write_end, observed, receipt, outcome
+
+
+def _protected_row(writer: ResourceClient, item: Expected) -> Record:
+    path, version, _ = item
+    rows = cast(
+        "list[Record]", writer.request("query", {"filters": {"version_id": version}})["items"]
+    )
+    if len(rows) != 1 or rows[0]["path"] != path or rows[0]["version_id"] != version:
+        _fail()
+    return rows[0]
+
+
+def verify_replay(
+    writer: ResourceClient, dbpath: Path, operation: Record, receipt: Record, item: Expected
+) -> None:
+    """Verify the protected target on reopen and after an idempotent replay."""
+    _validate_receipt(receipt, operation)
+    reopened = ResourceClient(Registry(dbpath), writer.context)
+    before = _protected_row(reopened, item)
+    if before["blocked"] is not True or "keep" not in cast("list[str]", before["reasons"]):
+        _fail()
+    replay = _validate_receipt(reopened.request("decide", operation), operation)
+    if replay != receipt:
+        _fail()
+    after = _protected_row(reopened, item)
+    if (
+        after["revision"] != before["revision"]
+        or after["blocked"] is not True
+        or "keep" not in cast("list[str]", after["reasons"])
+    ):
+        _fail()
+
+
+def _verify_cursor(
+    reader: ResourceClient, expected: list[Expected], before: Record, *, changed: bool
+) -> str:
+    try:
+        page = reader.request(
+            "query", {"sort": "path", "limit": PAGE_SIZE, "cursor": before["cursor"]}
+        )
+    except AccessDeniedError:
+        cursor = "refused"
+    else:
+        verify_page(page, expected, PAGE_SIZE)
+        cursor = "valid"
+    if cursor != ("refused" if changed else "valid"):
+        _fail()
+    return cursor
+
+
+def _verify_unconfirmed(
+    writer: ResourceClient, dbpath: Path, target: Expected, before: Record
+) -> None:
+    after = _protected_row(ResourceClient(Registry(dbpath), writer.context), target)
+    if (
+        after["revision"] != before["revision"]
+        or after["blocked"] is not False
+        or "keep" in cast("list[str]", after["reasons"])
+    ):
+        _fail()
+
+
+def _keep_case(
+    reader: ResourceClient,
+    writer: ResourceClient,
+    expected: list[Expected],
+    dbpath: Path,
+    case: tuple[str, Expected, Expected],
+) -> Record:
+    label = case[0]
+    result: Record = {
+        "case": label,
+        "phase": "baseline_write",
+        "verification": "pending",
+        "usable_overlap": False,
+    }
+    try:
+        _collect_keep_case(reader, writer, expected, (dbpath, case), result)
+    except OperationalError as error:
+        if not _sqlite_contention(error):
+            raise
+        result["sqlite_contention_phase"] = result["phase"]
+    return result
+
+
+def _collect_keep_case(
+    reader: ResourceClient,
+    writer: ResourceClient,
+    expected: list[Expected],
+    basis: tuple[Path, tuple[str, Expected, Expected]],
+    result: Record,
+) -> None:
+    dbpath, case = basis
+    label, target, baseline_target = case
+    baseline: Record = {
+        "decision": "keep",
+        "request_key": "baseline-" + label,
+        "version_id": baseline_target[1],
+    }
+    baseline_receipt, baseline_seconds = _timed(writer, "decide", baseline)
+    _validate_receipt(baseline_receipt, baseline)
+    result.update(
+        {
+            "baseline_keep_seconds": baseline_seconds,
+            "baseline_outcome": "acknowledged",
+            "phase": "baseline_reopen_and_replay",
+        }
+    )
+    verify_replay(writer, dbpath, baseline, baseline_receipt, baseline_target)
+    result.update({"baseline_outcome": "confirmed", "phase": "target_before"})
+    unprotected = _protected_row(ResourceClient(Registry(dbpath), writer.context), target)
+    if unprotected["blocked"] is not False or "keep" in cast("list[str]", unprotected["reasons"]):
+        _fail()
+    result["phase"] = "initial_query"
+    before, _ = verified_first_page(reader, expected)
+    if not before["cursor"]:
+        _fail()
+    operation: Record = {
+        "decision": "keep",
+        "request_key": "overlap-" + label,
+        "version_id": target[1],
+    }
+    result["phase"] = "concurrent_calls"
+    read_start, read_end, write_start, write_end, observed, receipt, outcome = concurrent_calls(
+        reader, writer, expected, operation
+    )
+    overlap = max(0.0, min(read_end, write_end) - max(read_start, write_start))
+    result.update(
+        {
+            "query_seconds": read_end - read_start,
+            "keep_seconds": write_end - write_start,
+            "overlap_seconds": overlap,
+            "keep_start_after_query_start_seconds": write_start - read_start,
+            "outcome": "acknowledged" if receipt is not None else outcome,
+            "query_outcome": "sqlite_busy_or_locked" if observed is None else "observed",
+        }
+    )
+    if observed is None:
+        result["sqlite_contention_phase"] = "concurrent_query"
+        same_snapshot = False
+    else:
+        if observed["membership_digest"] != before["membership_digest"]:
+            _fail()
+        same_snapshot = observed["snapshot"] == before["snapshot"]
+        result["query_saw_initial_snapshot"] = same_snapshot
+    if receipt is not None:
+        result["phase"] = "target_reopen_and_replay"
+        verify_replay(writer, dbpath, operation, receipt, target)
+        result["outcome"] = "confirmed"
+    else:
+        result["phase"] = "target_after_unconfirmed"
+        _verify_unconfirmed(writer, dbpath, target, unprotected)
+    result["phase"] = "final_query"
+    after, _ = verified_first_page(reader, expected)
+    if after["membership_digest"] != before["membership_digest"]:
+        _fail()
+    changed = receipt is not None and label == "same_project"
+    if (after["snapshot"] != before["snapshot"]) != changed:
+        _fail()
+    result["phase"] = "cursor_check"
+    result["cursor_after"] = _verify_cursor(reader, expected, before, changed=changed)
+    result["verification"] = "complete" if observed is not None else "incomplete"
+    result["usable_overlap"] = receipt is not None and same_snapshot and overlap > 0
+    result["phase"] = "complete" if observed is not None else "concurrent_query"
+
+
+def keep_probe(
+    reader: ResourceClient,
+    writers: tuple[ResourceClient, ResourceClient],
+    expected: list[Expected],
+    foreign: list[Expected],
+    dbpath: Path,
+) -> Record:
+    """Observe client-call overlap, not SQL transaction overlap or a performance guarantee."""
+    if len(expected) <= PAGE_SIZE or len(foreign) < len(writers):
+        msg = "keep probe requires a second page and two independent project files"
+        raise ValueError(msg)
+    participant, other = writers
+    cases = [
+        _keep_case(reader, other, expected, dbpath, ("other_project", foreign[0], foreign[1])),
+        _keep_case(
+            reader,
+            participant,
+            expected,
+            dbpath,
+            ("same_project", expected[-1], expected[-2]),
+        ),
+    ]
+    return {
+        "cases": cases,
+        "acceptance": "not assessed",
+        "overlap_scope": "client calls only; SQL transaction overlap is not established",
+    }
+
+
+def run(
+    *, objects: int, size: int, lines: int, samples: int | None = None, keep: bool = False
+) -> Record:
     """Generate fresh inputs and measure a registration and query slice."""
     if samples is not None:
         validate_samples(samples)
+    if keep and (samples is not None or objects <= PAGE_SIZE + 1):
+        msg = "keep probe requires a second page and cannot be combined with samples"
+        raise ValueError(msg)
     with TemporaryDirectory() as directory:
         root = Path(directory)
         fixture = root / "fixture"
@@ -253,6 +524,29 @@ def run(*, objects: int, size: int, lines: int, samples: int | None = None) -> R
             "registration_seconds": seconds,
         }
         client = ResourceClient(registry, context)
+        if keep:
+            participant = ResourceClient(
+                registry,
+                registry.provision(
+                    Grant("participant", "project", "", frozenset(Right), (fixture,))
+                ),
+            )
+            foreign_root = root / "foreign"
+            foreign_root.mkdir()
+            foreign_files = [foreign_root / "one", foreign_root / "two"]
+            for path in foreign_files:
+                path.write_bytes(b"x")
+            other = ResourceClient(
+                registry,
+                registry.provision(
+                    Grant("other", "independent", "", frozenset(Right), (foreign_root,))
+                ),
+            )
+            foreign, _ = register(other, [(path, 1) for path in foreign_files])
+            return {
+                **workload,
+                **keep_probe(client, (participant, other), expected, foreign, service / "registry"),
+            }
         if samples is not None:
             return {**workload, **measure_first_page_series(client, expected, samples)}
         return {**workload, **measure_queries(client, expected)}
@@ -267,8 +561,20 @@ def main() -> None:
     parser.add_argument(
         "--samples", type=int, help="measure this many verified first-page requests"
     )
+    parser.add_argument(
+        "--keep-probe",
+        action="store_true",
+        help="diagnose query and Keep client-call overlap; requires over 101 objects, "
+        "cannot combine with --samples; no transaction-overlap or acceptance claim",
+    )
     args = parser.parse_args()
-    report = run(objects=args.objects, size=args.size, lines=args.lines, samples=args.samples)
+    report = run(
+        objects=args.objects,
+        size=args.size,
+        lines=args.lines,
+        samples=args.samples,
+        keep=args.keep_probe,
+    )
     json.dump(report, sys.stdout, sort_keys=True)
     sys.stdout.write("\n")
 
