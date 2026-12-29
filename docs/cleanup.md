@@ -530,13 +530,27 @@ reindexing and any schema migration. An unknown registry format refuses writes.
 
 Database, free page, rollback journal, WAL and shared memory extents cover the
 whole registry, including other projects. They cannot attribute costs to one
-project. Scoped text measures visible claims and non-link events, with indexed
+project. In the SQLite snapshot, `in_use_page_bytes` includes schema pages,
+internal pages and unused space within occupied pages. Adding
+`free_page_bytes` gives `page_bytes`, which can differ from the main file's
+`database_bytes` in WAL mode.
+
+Preview and apply report the effective `budget_bytes` and how many more
+bytes the temporary reserve requires in `temporary_budget_shortfall_bytes`.
+Separately, `journal_reserve_excess_bytes` shows how far the journal reserve
+exceeds its ceiling. Raising the request budget cannot reduce that excess.
+Both differences are zero when their respective limits are met.
+
+Scoped text measures visible claims and non-link events, with indexed
 text keys counted separately. It excludes tree overhead, integer identifiers,
 padding and unrelated tables. The retained text estimate excludes eligible
-purpose text. Physical table and index breakdowns are unavailable. Replay
-receipts lack root and session provenance, so their aggregate counts and key
-bytes are unavailable even for an administrator. Each receipt retains a
-64-byte fingerprint plus the encoded project and request key.
+purpose text. Physical table and index totals remain unknown.
+`physical_breakdown_reason` is `dbstat_unavailable` when SQLite lacks the
+`dbstat` module and `not_measured` when the module is present but unused.
+
+Replay receipts lack root and session provenance, so their aggregate counts
+and key bytes are unavailable even for an administrator. Each receipt retains
+a 64-byte fingerprint plus the encoded project and request key.
 
 The application samples sidecar growth before commit. Exact temporary peak
 is unavailable. Logical removal does not guarantee space recovery or physical
