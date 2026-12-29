@@ -17,6 +17,7 @@ from codex_session_gc.resources import query as query_module
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.query import query_fields, query_options, request
 from codex_session_gc.resources.query._page import Page
+from codex_session_gc.resources.query._rows import rows as query_rows
 from codex_session_gc.resources.registry import Registry, RegistryError, reserve_version, version_id
 from codex_session_gc.sqlite_engine import connect
 
@@ -155,6 +156,105 @@ def test_pagination(workspace: _Workspace, direction: str) -> None:
     only = _items(work.query(filters={"task": "publish", "protected": True}, fields=["path"]))
     if only != [{"path": str(report)}]:
         raise AssertionError(only)
+
+
+def test_incoming_dependencies_preserve_scope_and_kind(workspace: _Workspace) -> None:
+    """Visible, hidden and other-project links retain only their intended targets."""
+    work = workspace
+    public = work.root / "visible"
+    public.mkdir()
+    target, source, downstream, hidden = [
+        work.write(name, size)
+        for name, size in (
+            ("visible/target", 3),
+            ("visible/source", 4),
+            ("visible/downstream", 5),
+            ("restricted-source", 6),
+        )
+    ]
+    work.register(target, source, downstream, hidden)
+    target_id, source_id, hidden_id, downstream_id = (
+        version_id(path.stat()) for path in (target, source, hidden, downstream)
+    )
+    work.decide(source, "depend", target=target_id)
+    work.decide(hidden, "depend", target=target_id)
+    work.decide(source, "successor", target=target_id, reproduction="synthetic")
+    work.decide(target, "depend", target=downstream_id)
+    (work.root / "foreign").mkdir()
+    foreign_source = work.write("foreign/source", 7)
+    foreign = _Workspace(
+        work.registry,
+        work.registry.provision(Grant("other-owner", "other", "", frozenset(Right), (work.root,))),
+        work.root,
+    )
+    foreign.register(target, foreign_source)
+    foreign.decide(foreign_source, "depend", target=target_id)
+    reader = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("limited", "primary", "", frozenset({Right.OBSERVE}), (public,))
+        ),
+        public,
+    )
+
+    def check(reasons: dict[str, list[str]], counts: dict[str, int]) -> None:
+        ordinary = reader.query(sort="path", limit=1)
+        rows = _compare(reader, sort="path")
+        if {str(row["version_id"]): row["reasons"] for row in rows} != reasons:
+            raise AssertionError(rows)
+        if _totals(ordinary)["count"] != len(reasons) or _totals(ordinary)["reasons"] != counts:
+            raise AssertionError(ordinary)
+        grouped = reader.query(group_by="task", limit=1)
+        grouped_rows = _items(grouped)
+        if (
+            grouped["totals"] != ordinary["totals"]
+            or grouped["membership_digest"] != ordinary["membership_digest"]
+            or len(grouped_rows) != 1
+            or grouped_rows[0]["key"] != "build"
+            or _totals(grouped_rows[0]) != ordinary["totals"]
+        ):
+            raise AssertionError(grouped)
+        direct = reader.registry.request(reader.context, "lookup", {"version_id": target_id})
+        (inspected,) = _items(direct)
+        if inspected["reasons"] != reasons[target_id]:
+            raise AssertionError(direct)
+        relationships = reader.registry.request(
+            reader.context, "lookup", {"version_id": target_id, "relationships": True}
+        )
+        if any(
+            map(
+                json.dumps((relationships, rows, grouped, ordinary, direct)).__contains__,
+                (hidden_id, version_id(foreign_source.stat()), str(hidden), str(foreign_source)),
+            )
+        ):
+            raise AssertionError(relationships)
+
+    initial = {target_id: ["dependency", "protected"], source_id: [], downstream_id: ["dependency"]}
+    check(initial, {"dependency": 2, "protected": 1})
+    if not any(
+        row["kind"] == "depend" and row["version_id"] == source_id and row["target"] == target_id
+        for row in _items(
+            reader.registry.request(
+                reader.context, "lookup", {"version_id": target_id, "relationships": True}
+            )
+        )
+    ):
+        raise AssertionError
+    work.decide(source, "unlink", target=target_id)
+    check(initial, {"dependency": 2, "protected": 1})
+    links = work.registry.request(
+        work.context, "lookup", {"version_id": target_id, "relationships": True}
+    )
+    if not any(
+        row["kind"] == "successor" and row["version_id"] == source_id for row in _items(links)
+    ):
+        raise AssertionError(links)
+    work.decide(hidden, "unlink", target=target_id)
+    remaining = {target_id: ["protected"], source_id: [], downstream_id: ["dependency"]}
+    check(remaining, {"dependency": 1, "protected": 1})
+    foreign.decide(foreign_source, "unlink", target=target_id)
+    remaining[target_id] = []
+    check(remaining, {"dependency": 1})
 
 
 def test_evidence(workspace: _Workspace) -> None:
@@ -613,7 +713,7 @@ def test_missing_or_hidden_version_skips_rows(workspace: _Workspace) -> None:
                     or page["membership_digest"] != empty["membership_digest"]
                 ):
                     raise AssertionError(page)
-    with patch.object(query_module, "rows", wraps=query_module.rows) as scan:
+    with patch.object(query_module, "rows", wraps=query_rows) as scan:
         if not _items(narrow.query(filters={"version_id": visible_id})):
             raise AssertionError
         if not _items(narrow.query()):
