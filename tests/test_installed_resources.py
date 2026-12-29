@@ -1,5 +1,5 @@
 # Copyright (c) 2026
-"""Exercise a finished private job through fresh resource client processes."""
+"""Exercise a first review and a finished private job through fresh clients."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from mcp.types import TextContent
 
 from codex_session_gc._version import __file__ as version_file
 from codex_session_gc._version import __version__
+from tests.current_storage_fixture import _GRANDCHILD, _MAIN, _native_home, _source
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -42,22 +43,26 @@ class _Launch:
     env: dict[str, str]
 
     def args(self, action: str, actor: str = "builder") -> list[str]:
-        args = [*self.command, "resources", action, "--registry", str(self.cwd / "state/db")]
+        args = ["resources", action, "--registry", str(self.cwd / "state/db")]
         if action != "init":
             args.extend(["--actor", actor])
         return args
 
-    async def cli(self, action: str, *options: str, data: object = None) -> Reply:
+    async def run(self, *options: str, payload: bytes = b"") -> str:
         child = await asyncio.create_subprocess_exec(
-            *self.args(action),
+            *self.command,
             *options,
             cwd=self.cwd,
             env=self.env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
         )
-        output, _ = await child.communicate(json.dumps(data).encode())
+        output, _ = await child.communicate(payload)
         _equal(child.returncode, 0)
+        return output.decode()
+
+    async def cli(self, action: str, *options: str, data: object = None) -> Reply:
+        output = await self.run(*self.args(action), *options, payload=json.dumps(data).encode())
         result: Reply = json.loads(output)
         return result
 
@@ -77,9 +82,65 @@ def _launch(work: Path) -> _Launch:
     return _Launch(work, [str(binary)], env)
 
 
+def _contains(output: str, *terms: str) -> None:
+    for term in terms:
+        if term not in output:
+            pytest.fail(f"Missing {term!r} in {output!r}")
+
+
+async def _first_review(client: _Launch, home: Path, total: str) -> None:
+    _equal((await client.run("--version")).strip(), __version__)
+    _contains(await client.run("--help"), "catalogue", "explain")
+    _contains(await client.run("explain"), "project_summary", "lost_response")
+    summary = await client.run("catalogue", "summary", "--home", str(home), "--limit", "5")
+    _contains(summary, "/synthetic/project", total, "explain project_summary")
+    _contains(
+        await client.run("explain", "project_summary"),
+        "incomplete",
+        "docs/cleanup.md#read-a-project-ranking",
+    )
+    preview = await client.run(
+        "plan",
+        "--online",
+        "--home",
+        str(home),
+        "--closed-work",
+        _MAIN,
+        "--select-thread",
+        _GRANDCHILD,
+        "--json",
+    )
+    report = json.loads(preview)
+    _equal(report["errors"], [])
+    _equal(report["selected"], [_GRANDCHILD])
+    _equal(report["deletions"], [_GRANDCHILD])
+    _equal(report["executable"], expected=False)
+    _contains(
+        await client.run("explain", "lost_response"),
+        "do not retry",
+        "--receipt",
+        "cleanup_status",
+        "operation_id",
+        "docs/recovery.md#cleanup",
+    )
+
+
+def test_first_review(tmp_path: Path) -> None:
+    """Follow the local guidance through a preview without changing any history."""
+    home = tmp_path / "demo"
+    home.mkdir()
+    _native_home(home)
+    before = _source(home)
+    lengths = [len(data) for path, (data, *_) in before.items() if path.suffix == ".jsonl"]
+    total = f"total: {len(lengths)} histories, {sum(lengths)} B, 0 incomplete"
+    asyncio.run(_first_review(_launch(tmp_path), home, total))
+    _equal(_source(home), before)
+    _equal((tmp_path / "absent").exists(), expected=False)
+
+
 @asynccontextmanager
 async def _connection(client: _Launch) -> AsyncIterator[ClientSession]:
-    args = client.args("mcp")
+    args = [*client.command, *client.args("mcp")]
     params = StdioServerParameters(command=args[0], args=args[1:], env=client.env, cwd=client.cwd)
     async with (
         stdio_client(params) as (read, write),
