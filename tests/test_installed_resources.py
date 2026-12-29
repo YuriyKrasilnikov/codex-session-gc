@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import sys
 import sysconfig
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -20,7 +21,14 @@ from mcp.types import TextContent
 
 from codex_session_gc._version import __file__ as version_file
 from codex_session_gc._version import __version__
-from tests.current_storage_fixture import _GRANDCHILD, _MAIN, _native_home, _source
+from tests import current_storage_fixture
+from tests.current_storage_fixture import (
+    _GRANDCHILD,
+    _MAIN,
+    _native_home,
+    _source,
+    _synthetic_attachment_projection,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -123,6 +131,43 @@ async def _first_review(client: _Launch, home: Path, total: str) -> None:
         "operation_id",
         "docs/recovery.md#cleanup",
     )
+
+
+@pytest.mark.parametrize("fail_at", [None, "state_5.sqlite", "thread_history_1.sqlite"])
+def test_review_fixture_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: str | None
+) -> None:
+    """Retain the real connections and check each transaction and its lifetime separately."""
+    retained: dict[str, sqlite3.Connection] = {}
+
+    def retain(name: str, connection: sqlite3.Connection) -> None:
+        retained[name] = connection
+        _synthetic_attachment_projection(name, connection)
+        if name == fail_at:
+            connection.execute("INSERT INTO _sqlx_migrations SELECT * FROM _sqlx_migrations")
+
+    monkeypatch.setattr(current_storage_fixture, "_synthetic_attachment_projection", retain)
+    names = ["state_5.sqlite", "thread_history_1.sqlite"]
+    if fail_at is None:
+        _native_home(tmp_path)
+        _equal(list(retained), names)
+    else:
+        with pytest.raises(
+            sqlite3.IntegrityError, match=r"UNIQUE constraint failed: _sqlx_migrations\.version"
+        ):
+            _native_home(tmp_path)
+        _equal(list(retained), names[: names.index(fail_at) + 1])
+
+    for name in retained:
+        uri = (tmp_path / name).as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as reopened:
+            rows = reopened.execute(
+                "SELECT version FROM _sqlx_migrations WHERE version=1"
+            ).fetchall()
+            _equal(rows, [] if name == fail_at else [(1,)])
+    for connection in retained.values():
+        with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+            connection.execute("SELECT 1")
 
 
 def test_first_review(tmp_path: Path) -> None:
