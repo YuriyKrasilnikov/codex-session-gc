@@ -7,11 +7,12 @@ from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from unittest import TestCase
 
 import pytest
 
+from codex_session_gc.cli.resource_commands import ResourceClient
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.attempts import Intent, Journal, Outcome, State, Target
 from codex_session_gc.resources.maintenance import request
@@ -331,6 +332,25 @@ class MaintenanceTest(TestCase):
     def test_large_registry(self) -> None:
         """A small erasure in a large registry fails before changing any field."""
         preview = self.preview()
+        tiny = self.file.with_name("tiny")
+        tiny.write_bytes(b"1")
+        client = ResourceClient(self.registry, self.actor)
+        manifest = {
+            **self.manifest,
+            "request_key": "tiny",
+            "purpose": "short",
+            "items": [{"path": str(tiny)}],
+        }
+        receipt = client.request("register", manifest)
+        tiny_version = version_id(tiny.stat())
+        tiny_preview = client.request("maintenance_preview", {"version_id": tiny_version})
+        _check(tiny_preview["disposable_text_bytes"], 23)
+        _check(tiny_preview["stopped"], None)
+        with self.registry.read() as db:
+            before_facts = db.execute(
+                "SELECT event_key,detail FROM facts WHERE project=? AND version_id=? ORDER BY seq",
+                (self.actor.project, tiny_version),
+            ).fetchall()
         with self.registry.transaction() as db:
             db.execute("CREATE TABLE ballast(data BLOB)")
             db.execute("INSERT INTO ballast VALUES(zeroblob(?))", (64 << 20,))
@@ -340,8 +360,47 @@ class MaintenanceTest(TestCase):
         _check(result["journal_page_limit"], 15844)
         _check(result["page_size"], 4096)
         _check(self.preview()["stopped"], "journal_limit")
+        limited = client.request("maintenance_preview", {"version_id": tiny_version})
+        _check(limited["disposable_text_bytes"], 23)
+        _check(limited["stopped"], "journal_limit")
+        _check(limited["confirmation"], None)
+        _check(limited["journal_reserve_limit_bytes"], 64 << 20)
+        if cast("int", limited["journal_reserve_bytes"]) <= cast(
+            "int", limited["journal_reserve_limit_bytes"]
+        ):
+            pytest.fail("Expected the calculated reserve to exceed its limit")
+        _check(limited["temporary_peak_bytes"], None)
+        refused = client.request(
+            "maintenance_apply",
+            {
+                "version_id": tiny_version,
+                "decision": "erase_purpose",
+                "confirmation": tiny_preview["confirmation"],
+            },
+        )
+        _check(refused["stopped"], "journal_limit")
+        _check(refused["removed"], 0)
+        _check(client.request("register", manifest), receipt)
+        _check(tiny.read_bytes(), b"1")
         with self.registry.read() as db:
             _check(
-                db.execute("SELECT purpose FROM claims WHERE project='one'").fetchall(),
+                db.execute(
+                    "SELECT event_key,detail FROM facts WHERE project=? AND version_id=? "
+                    "ORDER BY seq",
+                    (self.actor.project, tiny_version),
+                ).fetchall(),
+                before_facts,
+            )
+            _check(
+                db.execute(
+                    "SELECT purpose FROM claims WHERE version_id=?", (tiny_version,)
+                ).fetchone(),
+                ("short",),
+            )
+            _check(
+                db.execute(
+                    "SELECT purpose FROM claims WHERE project='one' AND version_id=?",
+                    (self.version,),
+                ).fetchall(),
                 [(_MARKER,)],
             )

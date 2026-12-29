@@ -530,13 +530,27 @@ reindexing and any schema migration. An unknown registry format refuses writes.
 
 Database, free page, rollback journal, WAL and shared memory extents cover the
 whole registry, including other projects. They cannot attribute costs to one
-project. Scoped text measures visible claims and non-link events, with indexed
+project. In the SQLite snapshot, `in_use_page_bytes` includes schema pages,
+internal pages and unused space within occupied pages. Adding
+`free_page_bytes` gives `page_bytes`, which can differ from the main file's
+`database_bytes` in WAL mode.
+
+Preview and apply report the effective `budget_bytes` and how many more
+bytes the temporary reserve requires in `temporary_budget_shortfall_bytes`.
+Separately, `journal_reserve_excess_bytes` shows how far the journal reserve
+exceeds its ceiling. Raising the request budget cannot reduce that excess.
+Both differences are zero when their respective limits are met.
+
+Scoped text measures visible claims and non-link events, with indexed
 text keys counted separately. It excludes tree overhead, integer identifiers,
 padding and unrelated tables. The retained text estimate excludes eligible
-purpose text. Physical table and index breakdowns are unavailable. Replay
-receipts lack root and session provenance, so their aggregate counts and key
-bytes are unavailable even for an administrator. Each receipt retains a
-64-byte fingerprint plus the encoded project and request key.
+purpose text. Physical table and index totals remain unknown.
+`physical_breakdown_reason` is `dbstat_unavailable` when SQLite lacks the
+`dbstat` module and `not_measured` when the module is present but unused.
+
+Replay receipts lack root and session provenance, so their aggregate counts
+and key bytes are unavailable even for an administrator. Each receipt retains
+a 64-byte fingerprint plus the encoded project and request key.
 
 The application samples sidecar growth before commit. Exact temporary peak
 is unavailable. Logical removal does not guarantee space recovery or physical
@@ -555,8 +569,16 @@ raising the requested budget. For `disk_space`, restore free capacity first.
 
 SQLite limits database growth to 1 MiB during the operation. Its journal size
 setting cannot cap peak transaction writes. The preflight therefore reserves
-journal space for every page including permitted growth and overhead, up to
-64 MiB. Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
+journal space for every page including permitted growth and overhead. The
+reported `journal_reserve_bytes` is this conservative calculation, and
+`journal_reserve_limit_bytes` is its 64 MiB ceiling. For a visible version in
+preview or apply, if selection completes and the journal mode is supported,
+exceeding that ceiling stops the operation with `journal_limit` before erasure.
+An incomplete selection or unsupported journal mode takes precedence. General
+`maintenance_usage` reports these values without evaluating a selection.
+Neither value measures the peak journal or WAL size. The reported sidecar sizes
+are observations at specific points, and `temporary_peak_bytes` remains unknown.
+Compare `page_count` with `journal_page_limit`. At 4,096 bytes per page
 the ceiling is 15,844 existing pages. Even a single description can trigger
 `journal_limit`. A larger temporary budget cannot override it. Keep the
 registry intact and defer erasure until an authorized reduction in page count

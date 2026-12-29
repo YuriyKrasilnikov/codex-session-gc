@@ -39,6 +39,11 @@ def request(registry: Registry, context: AccessContext, action: str, data: Objec
         else:
             fields(data, "version_id", "budget_bytes")
         budget = number(data.get("budget_bytes", MAX_BUDGET), MAX_BUDGET)
+        if action != "maintenance_usage":
+            result.update(
+                budget_bytes=budget,
+                temporary_budget_shortfall_bytes=max(0, storage.temporary_reserve - budget),
+            )
         selection = Selection(session, text(data.get("version_id")))
         selection.scan()
         result.update(selection.describe())

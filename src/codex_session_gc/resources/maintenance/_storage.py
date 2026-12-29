@@ -68,6 +68,7 @@ class Storage:
     pages: int
     page_size: int
     free_pages: int
+    dbstat_available: bool | None = None
 
     @classmethod
     def measure(cls, db: Connection) -> Storage:
@@ -76,6 +77,7 @@ class Storage:
             db.execute("PRAGMA page_count").fetchall()[0][0],
             db.execute("PRAGMA page_size").fetchall()[0][0],
             db.execute("PRAGMA freelist_count").fetchall()[0][0],
+            any(name == "dbstat" for (name,) in db.execute("PRAGMA module_list")),
         )
 
     @property
@@ -129,9 +131,17 @@ class Storage:
             "database_bytes": path.stat().st_size,
             "page_bytes": self.pages * self.page_size,
             "free_page_bytes": self.free_pages * self.page_size,
+            # Snapshot pages outside the freelist include schema, internal pages and slack.
+            # WAL frames can make this differ from the current length of the main file.
+            "in_use_page_bytes": (self.pages - self.free_pages) * self.page_size,
+            "physical_breakdown_reason": (
+                "dbstat_unavailable" if self.dbstat_available is False else "not_measured"
+            ),
             "journal_mode": self.mode,
             **sidecars(path),
             "journal_reserve_bytes": self.journal_reserve,
+            "journal_reserve_limit_bytes": _MAX_JOURNAL,
+            "journal_reserve_excess_bytes": max(0, self.journal_reserve - _MAX_JOURNAL),
             "temporary_reserve_bytes": self.temporary_reserve,
             "temporary_peak_bytes": None,
             "physical_index_bytes": None,
