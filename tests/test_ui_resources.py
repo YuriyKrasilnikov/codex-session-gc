@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
-from textual.widgets import Input
+from textual.widgets import Input, Static
 
 from codex_session_gc.cli.help_screen import HelpScreen
 from codex_session_gc.cli.resource_commands import ResourceClient
@@ -477,5 +477,118 @@ def test_shared_group_session(client: ResourceClient, first_session: str | None)
                 _equal(browser.current()["session"], "B")
                 await verify("A")
             _equal(browser.selection, pinned)
+
+    asyncio.run(trial())
+
+
+@pytest.mark.parametrize("claims", [False, True])
+def test_open_details_after_keep_and_revocation(client: ResourceClient, *, claims: bool) -> None:
+    """Recheck the exact selected version or claim before opening a snapshot."""
+    _register(client, 2)
+    root = client.registry.path.parent.parent / "output"
+    grant = Grant("reader", "build", "", frozenset({Right.OBSERVE}), (root,), frozenset({"case"}))
+    reader = ResourceClient(client.registry, client.registry.provision(grant))
+    app = Resources(reader)
+    browser = app.browser
+
+    async def trial() -> None:
+        async with app.run_test(size=(72, 15)) as pilot:
+            await app.workers.wait_for_complete()
+
+            async def navigate(key: str) -> None:
+                await pilot.press(key)
+                await app.workers.wait_for_complete()
+
+            await navigate("enter")
+            if claims:
+                await navigate("a")
+            else:
+                await navigate("slash")
+                app.screen.query_one(Input).value = "protected=false"
+                await navigate("enter")
+                _equal(browser.table.row_count, 2)
+            target = browser.current()
+            _equal(target["keep"], expected=False)
+            await navigate("enter")
+            if not isinstance(app.screen, Evidence) or str(target["path"]) not in app.screen.body:
+                pytest.fail("Missing the selected snapshot")
+            await navigate("escape")
+            client.request(
+                "decide",
+                {"request_key": "protect", "decision": "keep", "version_id": target["version_id"]},
+            )
+            await navigate("enter")
+            _equal(app.screen, browser)
+            _equal(browser.page, None)
+            _equal(browser.table.row_count, 0)
+            _equal(
+                browser.query_one("#notice", Static).content,
+                "Record changed · R refresh and reselect",
+            )
+            await navigate("r")
+            _equal(browser.table.row_count, 1)
+            if claims:
+                _equal(browser.current()["keep"], expected=True)
+                _equal(browser.current()["version_id"], target["version_id"])
+            elif browser.current()["version_id"] == target["version_id"]:
+                pytest.fail("Protected version still matched the filter")
+            client.registry.revoke("reader")
+            await navigate("enter")
+            _equal(app.screen, browser)
+            _equal(browser.page, None)
+            _equal(browser.table.row_count, 0)
+            _equal(browser.query_one("#notice", Static).content, "Resource unavailable")
+
+    asyncio.run(trial())
+
+
+def test_cancel_participant_details(client: ResourceClient) -> None:
+    """Cancel a detail read for an unknown participant and recover through refresh."""
+    _register(client, 1)
+    app = Resources(client)
+    browser = app.browser
+    started = threading.Event()
+    release = threading.Event()
+    original = ResourceClient.request
+
+    def blocked(
+        actor: ResourceClient,
+        action: str,
+        data: dict[str, object],
+        *,
+        cancelled: Callable[[], bool] | None = None,
+    ) -> dict[str, object]:
+        if action == "query":
+            started.set()
+            release.wait(5)
+        return original(actor, action, data, cancelled=cancelled)
+
+    async def trial() -> None:
+        async with app.run_test(size=(64, 14)) as pilot:
+            await app.workers.wait_for_complete()
+            for key in ("b", "b"):
+                await pilot.press(key)
+                await app.workers.wait_for_complete()
+            _equal(browser.view.grouping, "participant")
+            _equal(browser.current()["key"], None)
+            with patch.object(ResourceClient, "request", blocked):
+                await pilot.press("enter")
+                try:
+                    _equal(await asyncio.to_thread(started.wait, 5), expected=True)
+                    await pilot.press("escape")
+                finally:
+                    release.set()
+                await app.workers.wait_for_complete()
+            _equal(app.screen, browser)
+            _equal(browser.busy, expected=False)
+            _equal(browser.page, None)
+            _equal(browser.table.row_count, 0)
+            _equal(browser.query_one("#notice", Static).content, "Read cancelled · R retry")
+            await pilot.press("r")
+            await app.workers.wait_for_complete()
+            _equal(browser.current()["key"], None)
+            await pilot.press("enter")
+            await app.workers.wait_for_complete()
+            _equal(isinstance(app.screen, Evidence), expected=True)
 
     asyncio.run(trial())

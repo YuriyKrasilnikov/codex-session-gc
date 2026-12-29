@@ -16,10 +16,13 @@ from unittest.mock import patch
 import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from textual.widgets import Static
 
 from codex_session_gc.cli import mcp_server
 from codex_session_gc.cli.main import main
-from codex_session_gc.resources.registry import MAX_REQUEST
+from codex_session_gc.cli.resource_commands import ResourceClient
+from codex_session_gc.cli.resource_ui import Resources
+from codex_session_gc.resources.registry import MAX_REQUEST, Registry
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -211,6 +214,47 @@ def test_manifest_restart(clients: Clients) -> None:
     if (clients.root / "absent").exists():
         pytest.fail("Created a home")
     clients.cli("discover", actor="reader", error=True)
+
+
+def test_revoke_open_readers(clients: Clients) -> None:
+    """Revoke one reader while its MCP connection and terminal claims view are open."""
+    clients.cli("register", data=_manifest(clients))
+    registry = Registry(clients.database)
+    app = Resources(ResourceClient(registry, registry.launch("reader")))
+    browser = app.browser
+
+    async def trial() -> None:
+        async with clients.sdk("reader") as session, app.run_test(size=(90, 20)) as pilot:
+            await app.workers.wait_for_complete()
+            for key in ("enter", "a"):
+                await pilot.press(key)
+                await app.workers.wait_for_complete()
+            _equal(browser.view.action, "lookup")
+            request = browser.view.request()
+            expected = clients.cli("lookup", actor="reader", data=request)
+            _equal(len(expected["items"]), 1)
+            _equal(browser.current(), expected["items"][0])
+            _equal(await _call(session, "lookup", **request), expected)
+
+            _equal(clients.cli("revoke", actor="reader"), {"revoked": True})
+            denial = "Resource unavailable"
+            refused = clients.cli("lookup", actor="reader", data=request, error=True)
+            _equal(refused["error"].strip(), denial)
+            reply = await session.call_tool("resource_lookup", {"data": request})
+            _equal(reply.is_error, expected=True)
+            _equal(reply.structured_content, None)
+            message = str(reply.content)
+            _equal(denial in message, expected=True)
+            for marker in (request["version_id"], str(clients.root), "draft"):
+                _equal(str(marker) in message, expected=False)
+
+            await pilot.press("r")
+            await app.workers.wait_for_complete()
+            _equal(browser.query_one("#notice", Static).content, denial)
+            _equal(browser.page, None)
+            _equal(browser.table.row_count, 0)
+
+    asyncio.run(trial())
 
 
 def test_paging_and_access(clients: Clients) -> None:

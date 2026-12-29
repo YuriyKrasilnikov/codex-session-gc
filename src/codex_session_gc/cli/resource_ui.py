@@ -318,9 +318,12 @@ class Browser(Screen[None]):
             return self.page.rows[self.table.cursor_row]
         return {}
 
-    def on_data_table_row_selected(self) -> None:
+    def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         """Open a group or show an entire record with navigation hints."""
-        if self.busy or not (item := self.current()):
+        if self.busy or event.row_key not in self.table.rows or not self.page:
+            return
+        item = self.page.rows[event.cursor_row]
+        if not item:
             return
         field = self.view.grouping
         if field and item["key"] is not None:
@@ -341,12 +344,51 @@ class Browser(Screen[None]):
                 push=True,
             )
             return
-        self.app.push_screen(
-            Evidence(
-                "Esc then V versions · A claims · E events · L links · J related "
-                "· T task · U session\n\n" + describe(item)
-            )
-        )
+        self.busy, self.cancelled = True, False
+        self.refresh_bindings()
+        self._say("Checking details · Esc cancel")
+        self.run_worker(self._open_details(self.view, item))
+
+    def _matches_snapshot(self, view: View, item: Record) -> bool:
+        """Recheck the selected evidence without trusting the current row number."""
+        if view.action == "query" and not view.grouping:
+            # A version can have several claims. Check only version-wide state.
+            result = self.client.request("lookup", {"version_id": item["version_id"], "limit": 1})
+            rows = cast("list[Record]", result["items"])
+            fields = ("version_id", "revision", "keep", "candidate", "blocked", "reasons")
+            return bool(rows) and all(rows[0][key] == item[key] for key in fields)
+        page = read(self.client, view, None, mode="browse", cancelled=lambda: self.cancelled)
+        return item in page.rows
+
+    async def _open_details(self, view: View, item: Record) -> None:
+        """Display a checked snapshot only while its original screen is active."""
+        try:
+            matches = await asyncio.to_thread(self._matches_snapshot, view, item)
+        except asyncio.CancelledError:
+            if not self.cancelled:
+                raise
+            self._unavailable("Read cancelled · R retry")
+        except resource_commands.FAILURES as error:
+            self._unavailable(resource_commands.refusal(error))
+        else:
+            if self.cancelled:
+                self._unavailable("Read cancelled · R retry")
+            elif not matches:
+                self._unavailable("Record changed · R refresh and reselect")
+            elif self.app.screen is self and self.current() == item:
+                self._say("Snapshot · R refresh")
+                self.app.push_screen(
+                    Evidence(
+                        "Page snapshot · Esc then R to refresh\n"
+                        "Esc then V versions · A claims · E events · L links · J related "
+                        "· T task · U session\n\n" + describe(item)
+                    )
+                )
+            else:
+                self._say("Enter details · R refresh")
+        finally:
+            self.busy = False
+            self.refresh_bindings()
 
     def action_link(self, name: str) -> None:
         """Open related contextual evidence without touching the selection."""
