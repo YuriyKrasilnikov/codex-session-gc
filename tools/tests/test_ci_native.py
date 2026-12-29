@@ -24,11 +24,12 @@ def _equal(actual: object, expected: object) -> None:
         pytest.fail(f"Expected {expected!r}, observed {actual!r}")
 
 
+@pytest.mark.parametrize("event", ["pull_request", "push"])
 @pytest.mark.parametrize("locator", ["absent", "declared", "malformed"])
-def test_staged_pull_request(
-    candidate: tuple[Path, Path, Path, Path], tmp_path: Path, locator: str
+def test_staged_source_step(
+    candidate: tuple[Path, Path, Path, Path], tmp_path: Path, event: str, locator: str
 ) -> None:
-    """Run the source step against a synthetic checkout without any release asset."""
+    """Require an absent locator only for pushes that reach the staged step."""
     root, _, _, _ = candidate
     path = root / ci_native.PROVENANCE
     provenance = json.loads(path.read_bytes())
@@ -50,7 +51,7 @@ def test_staged_pull_request(
         ["/bin/bash", "-c", script],
         cwd=root,
         env={
-            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_EVENT_NAME": event,
             "GITHUB_STEP_SUMMARY": str(summary),
             "RUNNER_TEMP": str(tmp_path),
             "PYTHONPATH": str(project / "src"),
@@ -59,7 +60,10 @@ def test_staged_pull_request(
         capture_output=True,
         check=False,
     )
-    if locator == "malformed":
+    if locator != "malformed":
+        expected = "qualified" if locator == "declared" else "staged"
+        _equal(json.loads((tmp_path / "native-route.json").read_bytes()), {"route": expected})
+    if locator == "malformed" or (event == "push" and locator == "declared"):
         _equal(result.returncode, 1)
         _equal(summary.exists(), expected=False)
     else:
