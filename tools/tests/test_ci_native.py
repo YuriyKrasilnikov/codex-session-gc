@@ -6,15 +6,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
 import sys
-from typing import TYPE_CHECKING
+import textwrap
+from pathlib import Path
 
 import pytest
 
 from tools import ci_native, native_candidate
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 pytest_plugins = ["tools.tests.test_native_candidate"]
 
@@ -22,6 +22,53 @@ pytest_plugins = ["tools.tests.test_native_candidate"]
 def _equal(actual: object, expected: object) -> None:
     if actual != expected:
         pytest.fail(f"Expected {expected!r}, observed {actual!r}")
+
+
+@pytest.mark.parametrize("event", ["pull_request", "push"])
+@pytest.mark.parametrize("locator", ["absent", "declared", "malformed"])
+def test_staged_source_step(
+    candidate: tuple[Path, Path, Path, Path], tmp_path: Path, event: str, locator: str
+) -> None:
+    """Require an absent locator only for pushes that reach the staged step."""
+    root, _, _, _ = candidate
+    path = root / ci_native.PROVENANCE
+    provenance = json.loads(path.read_bytes())
+    native = provenance["build_qualification"]["native_candidate"]
+    if locator == "absent":
+        del native["transport"]
+    elif locator == "malformed":
+        native["transport"]["asset_id"] = 0
+    path.write_text(json.dumps(provenance))
+    project = Path(__file__).resolve().parents[2]
+    (root / "tools").mkdir()
+    for name in ("__init__.py", "ci_native.py", "native_candidate.py"):
+        (root / "tools" / name).write_bytes((project / "tools" / name).read_bytes())
+    text = (project / ".github/workflows/artifacts.yml").read_text()
+    section = text.split("  staged-source:\n", 1)[1].split("  attest-artifacts:\n", 1)[0]
+    script = textwrap.dedent(section.split("        run: |\n", 1)[1])
+    summary = tmp_path / "summary"
+    result = subprocess.run(  # noqa: S603
+        ["/bin/bash", "-c", script],
+        cwd=root,
+        env={
+            "GITHUB_EVENT_NAME": event,
+            "GITHUB_STEP_SUMMARY": str(summary),
+            "RUNNER_TEMP": str(tmp_path),
+            "PYTHONPATH": str(project / "src"),
+            "PATH": os.environ["PATH"],
+        },
+        capture_output=True,
+        check=False,
+    )
+    if locator != "malformed":
+        expected = "qualified" if locator == "declared" else "staged"
+        _equal(json.loads((tmp_path / "native-route.json").read_bytes()), {"route": expected})
+    if locator == "malformed" or (event == "push" and locator == "declared"):
+        _equal(result.returncode, 1)
+        _equal(summary.exists(), expected=False)
+    else:
+        _equal(result.returncode, 0)
+        _equal("Staged source checks passed" in summary.read_text(), expected=True)
 
 
 def test_current_component_selects_only_qualified_helper(

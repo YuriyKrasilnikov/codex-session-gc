@@ -73,9 +73,14 @@ jobs:
 
   acquire-native:
     name: Acquire the declared native component
+    needs: validate-candidate-dispatch
     if: >-
-      github.repository == 'YuriyKrasilnikov/codex-session-gc' && github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.mode == 'support' || inputs.mode == 'candidate')))
+      ${{ !cancelled() &&
+          github.repository == 'YuriyKrasilnikov/codex-session-gc' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' ||
+           (github.event_name == 'workflow_dispatch' &&
+            (inputs.mode == 'support' ||
+             (inputs.mode == 'candidate' && needs.validate-candidate-dispatch.result == 'success')))) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -85,7 +90,7 @@ jobs:
         shell: bash
     outputs:
       route: ${{ steps.locator.outputs.route }}
-    steps: &native_acquisition_steps
+    steps:
       - name: Allocate isolated acquisition storage
         run: |
           set -eu
@@ -105,6 +110,7 @@ jobs:
         run: |
           set -eu
           case "$GC_ACQUIRE_TOKEN" in ''|*$'\n'*|*$'\r'*) echo 'Invalid acquisition token' >&2; exit 1 ;; esac
+          case "$GITHUB_EVENT_NAME" in push|workflow_dispatch) ;; *) exit 1 ;; esac
           command -v curl
           command -v python3
           gc_acquire_curl="$(curl --version | head -1 | cut -d' ' -f2)"
@@ -173,8 +179,8 @@ jobs:
           read -r gc_route gc_asset gc_bytes gc_sha < "$GC_ACQUIRE_ROOT/locator.txt"
           printf 'route=%s\n' "$gc_route" >> "$GITHUB_OUTPUT"
           if [ "$gc_route" = staged ]; then
-            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = candidate ]; then
-              echo 'Candidate has no native locator.' >&2
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              echo 'Candidate and support runs require a native locator.' >&2
               exit 1
             fi
             echo 'No native locator: source checks only; no native or installed qualification.' >> "$GITHUB_STEP_SUMMARY"
@@ -187,12 +193,8 @@ jobs:
           else
             fetch+=(--max-time 180 --max-filesize "$gc_bytes" --output "$GC_ACQUIRE_ROOT/native-component.tar.gz")
           fi
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            "${fetch[@]}" -- "$gc_asset_url"
-          else
-            # curl restricts Authorization to the initial origin when following redirects.
-            printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | "${fetch[@]}" --header @- -- "$gc_asset_url"
-          fi
+          # curl restricts Authorization to the initial origin when following redirects.
+          printf 'Authorization: Bearer %s\n' "$GC_ACQUIRE_TOKEN" | "${fetch[@]}" --header @- -- "$gc_asset_url"
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GC_DISPATCH_MODE" = support ]; then
             exit 0
           fi
@@ -244,28 +246,13 @@ jobs:
             esac
           fi
 
-  acquire-native-readonly:
-    name: Acquire the declared public native component
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    defaults:
-      run:
-        shell: bash
-    outputs:
-      route: ${{ steps.locator.outputs.route }}
-    steps: *native_acquisition_steps
-
   matched-artifacts:
     name: Qualified native and installed artifacts
-    needs: [acquire-native, acquire-native-readonly]
+    needs: [validate-candidate-dispatch, acquire-native]
     if: >-
       ${{ always() &&
           ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'candidate') ||
-           (github.event_name == 'push' && (needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route == 'qualified')) ||
-           (github.event_name == 'pull_request' && (needs.acquire-native-readonly.result != 'success' || needs.acquire-native-readonly.outputs.route == 'qualified'))) }}
+           (github.event_name == 'push' && (needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route != 'staged'))) }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -276,8 +263,8 @@ jobs:
     steps:
       - name: Require qualified native acquisition
         if: >-
-          ((github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'candidate')) && needs.acquire-native.result != 'success') ||
-          (github.event_name == 'pull_request' && needs.acquire-native-readonly.result != 'success')
+          (github.event_name == 'workflow_dispatch' && needs.validate-candidate-dispatch.result != 'success') ||
+          needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route != 'qualified'
         run: |
           echo 'Qualified native material is unavailable for this event or acquisition failed.' >&2
           exit 1
@@ -525,7 +512,8 @@ jobs:
     needs: [validate-candidate-dispatch, acquire-native]
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
-      inputs.mode == 'candidate' && inputs.fixture_asset_id != '' && needs.acquire-native.result == 'success'
+      inputs.mode == 'candidate' && inputs.fixture_asset_id != '' &&
+      needs.validate-candidate-dispatch.result == 'success' && needs.acquire-native.result == 'success'
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
@@ -707,10 +695,11 @@ jobs:
 
   staged-source:
     name: Staged native source checks
-    needs: [acquire-native, acquire-native-readonly]
+    needs: acquire-native
     if: >-
-      ${{ always() && ((github.event_name == 'push' && needs.acquire-native.result == 'success' && needs.acquire-native.outputs.route == 'staged') ||
-          (github.event_name == 'pull_request' && needs.acquire-native-readonly.result == 'success' && needs.acquire-native-readonly.outputs.route == 'staged')) }}
+      ${{ always() && !cancelled() &&
+          (github.event_name == 'pull_request' ||
+           (github.event_name == 'push' && needs.acquire-native.result == 'success' && needs.acquire-native.outputs.route == 'staged')) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
@@ -725,8 +714,11 @@ jobs:
         run: |
           set -eu
           python3 -m tools.ci_native --route > "$RUNNER_TEMP/native-route.json"
-          python3 -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"route": "staged"}' "$RUNNER_TEMP/native-route.json"
-          echo 'Staged source checks passed; native and installed qualification was not performed.' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            python3 -c 'import json, sys; assert json.load(open(sys.argv[1])) == {"route": "staged"}' "$RUNNER_TEMP/native-route.json"
+          fi
+          echo 'Staged source checks passed. No component was fetched, no native or installed tests ran and no attestation was issued.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'For qualification, run candidate on main with the exact reviewed commit and archive identity.' >> "$GITHUB_STEP_SUMMARY"
 
   attest-artifacts:
     name: Attest qualified assembly
@@ -780,7 +772,7 @@ jobs:
       attestations: write
     steps:
       - name: Require successful locator acquisition
-        if: needs.acquire-native.result != 'success'
+        if: needs.acquire-native.result != 'success' || needs.acquire-native.outputs.route != 'qualified'
         run: exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

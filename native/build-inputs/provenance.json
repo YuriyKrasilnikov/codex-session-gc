@@ -14,12 +14,7 @@
     "helper_bytes": 84927808,
     "helper_sha256": "5b6b9c6a8f43f917a6cacf8d50af160cdf886f547bd9539baab636092b03c29f",
     "native_candidate": {
-      "summary_sha256": "7b289c62ce14bfc5351a6a6a2ec7110d085246fccfbb299bda1fd48285c50023",
-      "transport": {
-        "asset_id": 945657576,
-        "bytes": 16316995,
-        "sha256": "b1be52d380e228e290e913400c534a6bbc5387f4e0dfbe180b467f23088e0bb0"
-      }
+      "summary_sha256": "7b289c62ce14bfc5351a6a6a2ec7110d085246fccfbb299bda1fd48285c50023"
     },
     "partitions": [
       {
