@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
 import py_compile
@@ -10,6 +11,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING
 
 import pytest
@@ -134,6 +136,70 @@ def _items(result: Object) -> list[Object]:
     if not isinstance(items, list):
         raise TypeError
     return items
+
+
+def test_membership_checksum_across_plans(tmp_path: Path) -> None:
+    """Check every ordered pair across rebuilds, decisions and replacement."""
+    trial = _Trial.start(tmp_path, 2)
+    pairs: list[list[str | None]] = [[str(path), version_id(path.stat())] for path in trial.files]
+
+    def expected() -> str:
+        raw = json.dumps(pairs, separators=(",", ":"), ensure_ascii=True)
+        return sha256(raw.encode("ascii")).hexdigest()
+
+    first = trial.plan()
+    repeated = trial.plan()
+    if (
+        first["membership_checksum"] != expected()
+        or repeated["membership_checksum"] != expected()
+        or first["plan_id"] == repeated["plan_id"]
+        or first["digest"] == repeated["digest"]
+        or json.dumps(_items(first), sort_keys=True) != json.dumps(_items(repeated), sort_keys=True)
+        or first["total"] != repeated["total"]
+        or first["eligible"] != repeated["eligible"]
+    ):
+        raise AssertionError
+    trial.registry.request(
+        trial.context,
+        "decide",
+        {
+            "request_key": "hold",
+            "version_id": version_id(trial.files[0].stat()),
+            "decision": "keep",
+        },
+    )
+    held = trial.plan()
+    if (
+        held["membership_checksum"] != expected()
+        or _items(held)[0]["decision"] == _items(first)[0]["decision"]
+    ):
+        raise AssertionError(held)
+    replacement = trial.files[1].with_suffix(".replacement")
+    replacement.write_text("replacement")
+    replacement.replace(trial.files[1])
+    pairs[1][1] = version_id(trial.files[1].stat())
+    changed = trial.plan()
+    if (
+        changed["membership_checksum"] != expected()
+        or expected() == first["membership_checksum"]
+        or _items(changed)[1]["version_id"] != pairs[1][1]
+        or _items(changed)[1]["decision"] != "insufficient"
+        or _items(changed)[1]["reasons"] != ("changed",)
+    ):
+        raise AssertionError(changed)
+    old_page = trial.reopen("plan", {"plan_id": first["plan_id"], "offset": 1, "limit": 1})
+    if old_page["membership_checksum"] != first["membership_checksum"] or json.dumps(
+        _items(old_page), sort_keys=True
+    ) != json.dumps(_items(first)[1:], sort_keys=True):
+        raise AssertionError(old_page)
+    trial.files[1].unlink()
+    pairs[1][1] = None
+    absent = trial.plan()
+    if absent["membership_checksum"] != expected():
+        raise AssertionError(absent)
+    trial.registry.revoke(trial.context.actor)
+    with pytest.raises(AccessDeniedError):
+        trial.reopen("plan", {"plan_id": first["plan_id"], "offset": 1, "limit": 1})
 
 
 def test_pending_use(tmp_path: Path) -> None:
@@ -460,6 +526,101 @@ def test_group_read_budget(tmp_path: Path, count: int, monkeypatch: pytest.Monke
     )
     with pytest.raises(AccessDeniedError):
         trial.plan()
+
+
+def _registered_pairs(trial: _Trial) -> list[tuple[object, object]]:
+    result: list[tuple[object, object]] = []
+    data: Object = {"group_id": trial.group, "limit": 100}
+    while True:
+        page = trial.registry.request(trial.context, "lookup", data)
+        if page["complete"] is not True:
+            raise AssertionError(page)
+        result.extend((item["path"], item["version_id"]) for item in _items(page))
+        if page["cursor"] is None:
+            return result
+        data["cursor"] = page["cursor"]
+
+
+@pytest.mark.parametrize("count", [1023, 1024])
+def test_group_boundary_pages_match_registration(tmp_path: Path, count: int) -> None:
+    """Every name and version appears in order at the supported boundary."""
+    trial = _Trial.start(tmp_path, count)
+    expected = [(str(path), version_id(path.stat())) for path in trial.files]
+    if len(trial.files) != count or len(expected) != count:
+        raise AssertionError
+    registered = _registered_pairs(trial)
+    if len(registered) != count or registered != expected:
+        raise AssertionError
+    page = trial.plan()
+    if page["eligible"] != count or page["total"] != count:
+        raise AssertionError(page)
+    items = _items(page)
+    while page["next_offset"] is not None:
+        page = trial.reopen("plan", {"plan_id": page["plan_id"], "offset": page["next_offset"]})
+        items.extend(_items(page))
+    if len(items) != count or [(item["path"], item["version_id"]) for item in items] != expected:
+        raise AssertionError
+    if _registered_pairs(trial) != expected:
+        raise AssertionError
+
+
+def test_oversized_registration_has_complete_lookup(tmp_path: Path) -> None:
+    """The registered lookup includes the final name of a 1,025-name group."""
+    count = 1025
+    trial = _Trial.start(tmp_path, count)
+    expected = [(str(path), version_id(path.stat())) for path in trial.files]
+    if len(trial.files) != count or len(expected) != count:
+        raise AssertionError
+    registered = _registered_pairs(trial)
+    if len(registered) != count or registered != expected:
+        raise AssertionError
+
+
+def test_group_duplicate_boundary_and_order(tmp_path: Path) -> None:
+    """Preserve declarations and protected versions across a full plan review."""
+    maximum = 1024
+    root = tmp_path / "job"
+    root.mkdir(mode=0o700)
+    (root / "scratch").mkdir(mode=0o700)
+    _run(_build, root, maximum - 1)
+    files = sorted((root / "scratch").iterdir())
+    if len(files) != maximum - 1:
+        raise AssertionError
+    service = tmp_path / "service"
+    service.mkdir()
+    registry = _TrialRegistry.create(service / "registry", (service / "images.db",))
+    context = registry.provision(Grant("owner", "build", "", frozenset(Right), (root,)))
+    declared = [*reversed(files), files[0]]
+    group = _register(registry, context, declared)
+    registry.request(
+        context,
+        "decide",
+        {"request_key": "hold", "decision": "keep", "version_id": version_id(files[0].stat())},
+    )
+
+    trial = _Trial(registry, context, files, group)
+
+    expected = [(str(path), version_id(path.stat())) for path in declared]
+    if len(expected) != maximum or _registered_pairs(trial) != expected:
+        raise AssertionError
+    result = request(registry, context, "plan", {"group_id": group})
+    items = _items(result).copy()
+    plan_id = result["plan_id"]
+    while result["next_offset"] is not None:
+        result = request(
+            registry, context, "plan", {"plan_id": plan_id, "offset": result["next_offset"]}
+        )
+        items.extend(_items(result))
+    expected_plan = [(str(path), version_id(path.stat())) for path in files]
+    if (
+        len(items) != maximum - 1
+        or [(row["path"], row["version_id"]) for row in items] != expected_plan
+        or _registered_pairs(trial) != expected
+    ):
+        raise AssertionError
+    held = items[0]
+    if held["decision"] != "retained" or held["reasons"] != ("keep",):
+        raise AssertionError(held)
 
 
 def test_large_file_explicit_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

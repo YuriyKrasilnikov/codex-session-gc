@@ -331,6 +331,13 @@ contain up to 100 entries. Check the names, versions, reasons, eligible count,
 links and allocation. A fresh plan or a narrower registration group lets you
 change the selection before confirmation.
 
+Each page includes `membership_checksum`, a checksum of the ordered reviewed
+paths and observed version IDs. It is stable when those pairs are unchanged.
+It changes when an observed version is replaced. An absent observation is
+represented by null and cannot identify an unobserved file. The checksum does
+not cover decisions, reasons, sizes, rights or read budgets. Review those
+separately. For confirmation, use the new plan's `plan_id` and `digest`.
+
 ```sh
 echo '{"plan_id":"PLAN_ID","offset":100}' | "$GC" resources plan --registry "$DB" --actor cleaner
 ```
