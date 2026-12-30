@@ -16,7 +16,7 @@ from ._schema import SCHEMA, SCHEMA_VERSION
 from ._validation import encode, require, text, uid
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
 
     from codex_session_gc.resources.access import Grant
     from codex_session_gc.sqlite_engine import Connection
@@ -40,18 +40,22 @@ def _root(path: Path, *, strict: bool) -> str:
     return str(resolved)
 
 
+def _identity(path: Path) -> tuple[int, int]:
+    require(condition=path.is_absolute() and path.is_file() and path.resolve(strict=True) == path)
+    info = path.stat()
+    return info.st_dev, info.st_ino
+
+
 class Store:
     """Maintain only a database location between requests."""
 
     def __init__(self, path: Path) -> None:
         """Open an existing operator-selected registry without silently creating one."""
-        require(
-            condition=path.is_absolute() and path.is_file() and path.resolve(strict=True) == path
-        )
         self.path = path
+        self._identity = _identity(path)
         with closing(connect(path.as_uri() + "?mode=rw", uri=True)) as db:
             self.service_roots = _configuration(db)
-        require(condition=path.parent in self.service_roots)
+        require(condition=path.parent in self.service_roots and self._identity == _identity(path))
 
     @classmethod
     def create(cls, path: Path, service_roots: tuple[Path, ...]) -> Self:
@@ -65,13 +69,17 @@ class Store:
             db.commit()
         return cls(path)
 
+    def _begin(self, db: Connection, *, write: bool) -> None:
+        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+        require(condition=self._identity == _identity(self.path))
+        require(condition=_configuration(db) == self.service_roots)
+
     @contextmanager
     def _open(self, *, write: bool) -> Iterator[Connection]:
         mode = "rw" if write else "ro"
         with closing(connect(self.path.as_uri() + "?mode=" + mode, uri=True)) as db:
             db.execute("PRAGMA foreign_keys=ON")
-            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            require(condition=_configuration(db) == self.service_roots)
+            self._begin(db, write=write)
             yield db
             db.commit()
 
@@ -86,6 +94,24 @@ class Store:
         """Pin an existing snapshot for one read-only request."""
         with self._open(write=False) as db:
             yield db
+
+    @contextmanager
+    def read_pair(self) -> Iterator[Iterator[Connection]]:
+        """Expose two validated read snapshots on one read-only connection."""
+        with self.read() as db:
+
+            def snapshots() -> Generator[Connection]:
+                yield db
+                db.row_factory = None
+                db.commit()
+                self._begin(db, write=False)
+                yield db
+
+            pair = snapshots()
+            try:
+                yield pair
+            finally:
+                pair.close()
 
     def provision(self, grant: Grant) -> AccessContext:
         """Replace the operator grant and invalidate every prior launch for this actor."""

@@ -279,9 +279,12 @@ directory and every additional service root. The application checks schema
 version 1 on open and refuses unknown versions. Opening an existing registry
 does not create a replacement.
 
-The registry uses the application's qualified SQLite engine. Each request uses
+The registry uses the application's qualified SQLite engine. Writes use
 `BEGIN IMMEDIATE` to order the grant check, observations and decisions with
-other participating processes. A write saves the project-scoped request key,
+other participating processes. A resource query uses read transactions. It builds its result in one read snapshot, then checks the grant and visible registry
+in a final read snapshot before returning it. Changes after that final snapshot
+may still occur. This check does not change the version 1 registry format. A write
+saves the project-scoped request key,
 digest of the normalized action and input, result and record changes in one
 transaction. After a lost response, repeat the same action with identical data
 and key. A changed request needs a fresh key. Grants, replies, claims, events

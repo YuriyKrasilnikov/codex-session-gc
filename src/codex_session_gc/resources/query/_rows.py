@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from codex_session_gc.resources.registry._access import scope
@@ -42,7 +43,7 @@ _ROWS = """
         f.detail->>'source' AS source, f.detail->>'participant' AS participant,
         f.detail->>'session' AS session, f.detail->>'occurred_at' AS occurred,
         f.detail->>'logical_bytes' AS logical, f.detail->>'allocated_bytes' AS allocated
- FROM visible JOIN facts f USING(version_id)
+ FROM {events_from}
  WHERE f.project=:project
  AND (f.detail->>'session' IS NULL OR
       f.detail->>'session' IN (SELECT value FROM json_each(:sessions)))
@@ -67,7 +68,7 @@ _ROWS = """
  FROM scoped GROUP BY version_id
 ), names AS (
  SELECT c.*, rtrim(path,replace(path,'/','')) AS prefix
- FROM claims c WHERE c.project=:project
+ FROM {names_from} WHERE c.project=:project
 ), parts AS (
  SELECT *, substr(path,length(prefix)+1) AS filename,
         coalesce(nullif(rtrim(prefix,'/'),''),'/') AS directory FROM names
@@ -77,7 +78,7 @@ _ROWS = """
  SELECT *, CASE WHEN length(stem)>1 THEN substr(filename,length(stem)) ELSE '' END AS type
  FROM suffixes
 ), consumers AS (
- SELECT u.version_id,u.task FROM visible JOIN uses u USING(version_id) WHERE u.project=:project
+ SELECT u.version_id,u.task FROM {consumers_from} WHERE u.project=:project
 ), selected AS (
  SELECT c.seq,c.project,c.version_id,c.path,c.task,c.group_id,c.purpose,c.directory,c.type,
         c.review_at,
@@ -109,6 +110,21 @@ _ROWS = """
       OR (l.target=c.version_id AND l.version_id=:dependency)))))
 )
 """
+# The unrestricted variant keeps the original join order and query shape.
+_ROW_SOURCES = {
+    False: {
+        "events_from": "visible JOIN facts f USING(version_id)",
+        "names_from": "claims c",
+        "consumers_from": "visible JOIN uses u USING(version_id)",
+    },
+    True: {
+        "events_from": "chosen CROSS JOIN facts f ON f.version_id=chosen.version_id",
+        "names_from": "chosen CROSS JOIN claims c ON c.version_id=chosen.version_id",
+        "consumers_from": "chosen CROSS JOIN uses u ON u.version_id=chosen.version_id",
+    },
+}
+_CHOSEN = ", chosen AS MATERIALIZED (SELECT * FROM visible WHERE version_id=:version_id)"
+
 _GROUPED = """
 , representatives AS (
  SELECT version_id,min(seq) AS first_claim FROM selected GROUP BY version_id
@@ -195,8 +211,17 @@ def parameters(session: Session) -> Object:
 _REVISIONS = "SELECT version_id,revision,reserved FROM visible ORDER BY version_id"
 
 
-def snapshot(session: Session) -> str:
+@dataclass(frozen=True, slots=True)
+class Snapshot:
+    """Authorized revision digest and optional exact-version visibility."""
+
+    digest: str
+    exact_visible: bool | None
+
+
+def snapshot(session: Session, version_id: str | None) -> Snapshot:
     state = hashlib.sha256()
+    exact_visible = None if version_id is None else False
     for version, revision, reserved in session.db.execute(
         _VISIBLE + _REVISIONS,
         parameters(session),
@@ -204,7 +229,9 @@ def snapshot(session: Session) -> str:
         state.update(version.encode("ascii"))
         state.update(revision.encode("ascii"))
         state.update(bytes([reserved]))
-    return state.hexdigest()
+        if version_id is not None and version == version_id:
+            exact_visible = True
+    return Snapshot(state.hexdigest(), exact_visible)
 
 
 def _item(row: Row, filters: Object) -> Object | None:
@@ -263,7 +290,17 @@ def rows(
         return
     params = {**filters, **parameters(session), "group_by": grouping, "dispatching": False}
     start, end = (_VERSIONS, _BY_VERSION) if grouping is None else (_GROUPED, _END)
-    sql = _VISIBLE + _ROWS + start + _COLUMNS + GUARD_COLUMNS + end
+    exact = filters["version_id"] is not None
+    chosen = _CHOSEN if exact else ""
+    sql = (
+        _VISIBLE
+        + chosen
+        + _ROWS.format(**_ROW_SOURCES[exact])
+        + start
+        + _COLUMNS
+        + GUARD_COLUMNS
+        + end
+    )
     for row in session.db.execute(sql, params):
         item = _item(row, filters)
         if item is not None:

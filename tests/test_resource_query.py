@@ -5,20 +5,28 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import CancelledError
+from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
+from codex_session_gc.resources import query as query_module
 from codex_session_gc.resources.access import AccessDeniedError, Grant, Right
 from codex_session_gc.resources.query import query_fields, query_options, request
+from codex_session_gc.resources.query._page import Page
+from codex_session_gc.resources.query._rows import rows as query_rows
 from codex_session_gc.resources.registry import Registry, RegistryError, reserve_version, version_id
+from codex_session_gc.sqlite_engine import connect
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from codex_session_gc.resources.access import AccessContext
+    from codex_session_gc.resources.query._page import Stream
+    from codex_session_gc.resources.registry._model import Session
 
 type Object = dict[str, object]
 
@@ -148,6 +156,105 @@ def test_pagination(workspace: _Workspace, direction: str) -> None:
     only = _items(work.query(filters={"task": "publish", "protected": True}, fields=["path"]))
     if only != [{"path": str(report)}]:
         raise AssertionError(only)
+
+
+def test_incoming_dependencies_preserve_scope_and_kind(workspace: _Workspace) -> None:
+    """Visible, hidden and other-project links retain only their intended targets."""
+    work = workspace
+    public = work.root / "visible"
+    public.mkdir()
+    target, source, downstream, hidden = [
+        work.write(name, size)
+        for name, size in (
+            ("visible/target", 3),
+            ("visible/source", 4),
+            ("visible/downstream", 5),
+            ("restricted-source", 6),
+        )
+    ]
+    work.register(target, source, downstream, hidden)
+    target_id, source_id, hidden_id, downstream_id = (
+        version_id(path.stat()) for path in (target, source, hidden, downstream)
+    )
+    work.decide(source, "depend", target=target_id)
+    work.decide(hidden, "depend", target=target_id)
+    work.decide(source, "successor", target=target_id, reproduction="synthetic")
+    work.decide(target, "depend", target=downstream_id)
+    (work.root / "foreign").mkdir()
+    foreign_source = work.write("foreign/source", 7)
+    foreign = _Workspace(
+        work.registry,
+        work.registry.provision(Grant("other-owner", "other", "", frozenset(Right), (work.root,))),
+        work.root,
+    )
+    foreign.register(target, foreign_source)
+    foreign.decide(foreign_source, "depend", target=target_id)
+    reader = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("limited", "primary", "", frozenset({Right.OBSERVE}), (public,))
+        ),
+        public,
+    )
+
+    def check(reasons: dict[str, list[str]], counts: dict[str, int]) -> None:
+        ordinary = reader.query(sort="path", limit=1)
+        rows = _compare(reader, sort="path")
+        if {str(row["version_id"]): row["reasons"] for row in rows} != reasons:
+            raise AssertionError(rows)
+        if _totals(ordinary)["count"] != len(reasons) or _totals(ordinary)["reasons"] != counts:
+            raise AssertionError(ordinary)
+        grouped = reader.query(group_by="task", limit=1)
+        grouped_rows = _items(grouped)
+        if (
+            grouped["totals"] != ordinary["totals"]
+            or grouped["membership_digest"] != ordinary["membership_digest"]
+            or len(grouped_rows) != 1
+            or grouped_rows[0]["key"] != "build"
+            or _totals(grouped_rows[0]) != ordinary["totals"]
+        ):
+            raise AssertionError(grouped)
+        direct = reader.registry.request(reader.context, "lookup", {"version_id": target_id})
+        (inspected,) = _items(direct)
+        if inspected["reasons"] != reasons[target_id]:
+            raise AssertionError(direct)
+        relationships = reader.registry.request(
+            reader.context, "lookup", {"version_id": target_id, "relationships": True}
+        )
+        if any(
+            map(
+                json.dumps((relationships, rows, grouped, ordinary, direct)).__contains__,
+                (hidden_id, version_id(foreign_source.stat()), str(hidden), str(foreign_source)),
+            )
+        ):
+            raise AssertionError(relationships)
+
+    initial = {target_id: ["dependency", "protected"], source_id: [], downstream_id: ["dependency"]}
+    check(initial, {"dependency": 2, "protected": 1})
+    if not any(
+        row["kind"] == "depend" and row["version_id"] == source_id and row["target"] == target_id
+        for row in _items(
+            reader.registry.request(
+                reader.context, "lookup", {"version_id": target_id, "relationships": True}
+            )
+        )
+    ):
+        raise AssertionError
+    work.decide(source, "unlink", target=target_id)
+    check(initial, {"dependency": 2, "protected": 1})
+    links = work.registry.request(
+        work.context, "lookup", {"version_id": target_id, "relationships": True}
+    )
+    if not any(
+        row["kind"] == "successor" and row["version_id"] == source_id for row in _items(links)
+    ):
+        raise AssertionError(links)
+    work.decide(hidden, "unlink", target=target_id)
+    remaining = {target_id: ["protected"], source_id: [], downstream_id: ["dependency"]}
+    check(remaining, {"dependency": 1, "protected": 1})
+    foreign.decide(foreign_source, "unlink", target=target_id)
+    remaining[target_id] = []
+    check(remaining, {"dependency": 1})
 
 
 def test_evidence(workspace: _Workspace) -> None:
@@ -444,3 +551,261 @@ def test_bulk_reasons(workspace: _Workspace) -> None:
     (unblocked,) = _items(work.query(filters={"protected": False}))
     if unblocked["path"] != str(plain):
         raise AssertionError(unblocked)
+
+
+def _check_relationship_controls(work: _Workspace, source_id: str, hidden_id: str) -> None:
+    for extra in ({"dependency": hidden_id}, {"operation": "dispute"}, {"participant": "secret"}):
+        if not _items(work.query(filters={"version_id": source_id, **extra})):
+            raise AssertionError(extra)
+    foreign = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("foreign-query", "other", "", frozenset({Right.OBSERVE}), (work.root,))
+        ),
+        work.root,
+    )
+    if _items(foreign.query(filters={"version_id": source_id})):
+        raise AssertionError(source_id)
+
+
+def test_exact_version_relationship_scope(workspace: _Workspace) -> None:
+    """Relationship evidence uses the complete authorized set of target versions."""
+    work = workspace
+    visible_dir = work.root / "visible"
+    visible_dir.mkdir()
+    source = work.write("visible/source", 4)
+    target = work.write("visible/target", 6)
+    hidden = work.write("hidden", 8)
+    work.register(source, target, hidden)
+    source_id, target_id, hidden_id = (version_id(p.stat()) for p in (source, target, hidden))
+    work.decide(source, "depend", target=target_id)
+    work.decide(source, "depend", target=hidden_id)
+    work.decide(source, "dispute", target=hidden_id)
+    work.decide(
+        source, "fact", kind="edit", source="claim", session="internal", participant="secret"
+    )
+    _check_relationship_controls(work, source_id, hidden_id)
+    narrow = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("narrow-query", "primary", "", frozenset({Right.OBSERVE}), (visible_dir,))
+        ),
+        visible_dir,
+    )
+    full = narrow.query()
+    selected = narrow.query(
+        filters={"version_id": source_id}, check_versions=[source_id, target_id]
+    )
+    expected = next(row for row in _items(full) if row["version_id"] == source_id)
+    if _items(selected) != [expected] or selected["matched_versions"] != [source_id]:
+        raise AssertionError(selected)
+    if selected["snapshot"] != full["snapshot"] or _totals(selected)["count"] != 1:
+        raise AssertionError(selected)
+    if not _items(narrow.query(filters={"version_id": source_id, "dependency": target_id})):
+        raise AssertionError
+    for extra in ({"dependency": hidden_id}, {"operation": "dispute"}, {"participant": "secret"}):
+        if _items(narrow.query(filters={"version_id": source_id, **extra})):
+            raise AssertionError(extra)
+    if not _items(narrow.query(filters={"version_id": source_id, "operation": "depend"})):
+        raise AssertionError
+    if _items(narrow.query(filters={"version_id": "absent"})):
+        raise AssertionError
+
+
+def test_exact_version_group_pages_and_cursor(workspace: _Workspace) -> None:
+    """Grouping and continuation retain the selected membership and complete totals."""
+    work = workspace
+    source, other = work.write("source", 4), work.write("other", 6)
+    work.register(source, other)
+    work.decide(source, "use", task="publish")
+    source_id, other_id = version_id(source.stat()), version_id(other.stat())
+    filters = {"version_id": source_id}
+    base = work.query(filters=filters, check_versions=[source_id, other_id])
+    grouped = work.query(filters=filters, group_by="task", limit=1)
+    second = work.query(
+        filters=filters,
+        group_by="task",
+        limit=1,
+        cursor=grouped["cursor"],
+        check_versions=[source_id, other_id],
+    )
+    keys = {_items(grouped)[0]["key"], _items(second)[0]["key"]}
+    if keys != {"build", "publish"} or second["matched_versions"] != [source_id]:
+        raise AssertionError(second)
+    for page in (grouped, second):
+        if (
+            page["membership_digest"] != base["membership_digest"]
+            or page["totals"] != base["totals"]
+        ):
+            raise AssertionError(page)
+        if _totals(_items(page)[0])["logical_bytes"] != source.stat().st_size:
+            raise AssertionError(page)
+    work.decide(other, "fact", kind="edit", source="claim", participant="other")
+    changed = work.query(filters=filters)
+    if (
+        changed["snapshot"] == base["snapshot"]
+        or changed["membership_digest"] != base["membership_digest"]
+    ):
+        raise AssertionError(changed)
+    with pytest.raises(AccessDeniedError):
+        work.query(filters=filters, group_by="task", cursor=grouped["cursor"])
+
+
+def test_exact_version_hidden_alias(workspace: _Workspace) -> None:
+    """A later claim outside the grant hides the whole physical version."""
+    work = workspace
+    visible_dir = work.root / "visible"
+    visible_dir.mkdir()
+    source = work.write("visible/source", 4)
+    alias = work.root / "private-alias"
+    alias.hardlink_to(source)
+    source_id = version_id(source.stat())
+    if version_id(alias.stat()) != source_id:
+        raise AssertionError
+    work.register(source)
+    narrow = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("narrow-alias", "primary", "", frozenset({Right.OBSERVE}), (visible_dir,))
+        ),
+        visible_dir,
+    )
+    if not _items(narrow.query(filters={"version_id": source_id})):
+        raise AssertionError
+    work.register(alias)
+    if version_id(alias.stat()) != source_id:
+        raise AssertionError
+    if _items(narrow.query(filters={"version_id": source_id})):
+        raise AssertionError
+
+
+def test_missing_or_hidden_version_skips_rows(workspace: _Workspace) -> None:
+    """An empty exact selection keeps snapshot, totals and overlap without scanning rows."""
+    work = workspace
+    public = work.root / "public"
+    public.mkdir()
+    visible = work.write("public/view", 1)
+    hidden = work.write("private", 2)
+    work.register(visible, hidden)
+    narrow = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("narrow-empty", "primary", "", frozenset({Right.OBSERVE}), (public,))
+        ),
+        public,
+    )
+    visible_id, hidden_id = version_id(visible.stat()), version_id(hidden.stat())
+    baseline = narrow.query()
+    empty = narrow.query(filters={"project": "other"}, check_versions=[visible_id, hidden_id])
+    with patch.object(query_module, "rows", side_effect=AssertionError("Unexpected row scan")):
+        for version in ("absent", hidden_id):
+            for options in ({"fields": ["path"]}, {"group_by": "task"}):
+                page = narrow.query(
+                    filters={"version_id": version},
+                    check_versions=[visible_id, hidden_id],
+                    **options,
+                )
+                if _items(page) or page["matched_versions"] or page["cursor"]:
+                    raise AssertionError(page)
+                if (
+                    _totals(page) != _totals(empty)
+                    or page["snapshot"] != baseline["snapshot"]
+                    or page["membership_digest"] != empty["membership_digest"]
+                ):
+                    raise AssertionError(page)
+    with patch.object(query_module, "rows", wraps=query_rows) as scan:
+        if not _items(narrow.query(filters={"version_id": visible_id})):
+            raise AssertionError
+        if not _items(narrow.query()):
+            raise AssertionError
+        expected_calls = 2
+        if scan.call_count != expected_calls:
+            raise AssertionError(scan.call_count)
+
+
+def test_empty_version_query_still_checks_cursor_and_rights(workspace: _Workspace) -> None:
+    """Skipping row construction cannot accept another selection or a revoked grant."""
+    work = workspace
+    work.register(work.write("one", 1), work.write("two", 2))
+    cursor = work.query(limit=1)["cursor"]
+    foreign = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("foreign-cursor", "primary", "", frozenset({Right.OBSERVE}), (work.root,))
+        ),
+        work.root,
+    )
+    foreign_cursor = foreign.query(limit=1)["cursor"]
+    with patch.object(query_module, "rows", side_effect=AssertionError("Unexpected row scan")):
+        for token in (cursor, foreign_cursor):
+            with pytest.raises(AccessDeniedError):
+                work.query(filters={"version_id": "absent"}, cursor=token)
+        with pytest.raises(CancelledError):
+            request(
+                work.registry,
+                work.context,
+                "query",
+                {"filters": {"version_id": "absent"}},
+                cancelled=lambda: True,
+            )
+        work.registry.revoke(work.context.actor)
+        with pytest.raises(AccessDeniedError):
+            work.query(filters={"version_id": "absent"})
+
+
+@pytest.mark.parametrize("grouping", [None, "task"])
+def test_revocation_after_page_construction_denies_response(
+    workspace: _Workspace, grouping: str | None
+) -> None:
+    """A grant withdrawn after ranking is checked before releasing the page."""
+    work = workspace
+    with closing(connect(work.registry.path)) as db:
+        mode = db.execute("PRAGMA journal_mode=WAL").fetchone()
+        if mode != ("wal",):
+            raise AssertionError(mode)
+    kept, other = work.write("kept", 1), work.write("other", 2)
+    work.register(kept, other)
+    work.decide(kept, "keep")
+    reader = _Workspace(
+        work.registry,
+        work.registry.provision(
+            Grant("fresh-reader", "primary", "", frozenset({Right.OBSERVE}), (work.root,))
+        ),
+        work.root,
+    )
+    options: Object = {"limit": 1}
+    if grouping is None:
+        options["sort"] = "path"
+    else:
+        options["group_by"] = grouping
+    baseline = work.query(**options)
+    if not _items(baseline) or _totals(baseline)["count"] != len((kept, other)):
+        raise AssertionError(baseline)
+    if not grouping and not any(row["keep"] for row in _items(work.query())):
+        raise AssertionError(baseline)
+    original = Page.collect
+    revoked = False
+
+    def revoke_after_collection(
+        page: Page,
+        session: Session,
+        stream: Stream,
+        cursor: object,
+        check_versions: frozenset[str] | None,
+    ) -> Object:
+        nonlocal revoked
+        result = original(page, session, stream, cursor, check_versions)
+        work.registry.revoke(work.context.actor)
+        revoked = True
+        return result
+
+    with patch.object(Page, "collect", revoke_after_collection), pytest.raises(AccessDeniedError):
+        work.query(**options)
+    if not revoked:
+        raise AssertionError
+    fresh = reader.query(**options)
+    for key in ("items", "totals", "membership_digest", "snapshot"):
+        if fresh[key] != baseline[key]:
+            raise AssertionError(fresh)
+    if not any(row["keep"] for row in _items(reader.query())):
+        raise AssertionError(fresh)

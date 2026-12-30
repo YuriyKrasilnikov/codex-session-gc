@@ -71,12 +71,16 @@ class Session:
         return guard_from_flags(version, row[0], row[1:])
 
 
-GUARD_COLUMNS = """
+# Both guard forms share the project and dependency predicate.
+_DEPENDENCY_SCOPE = "kind='depend' AND project=:project"
+_STREAM_DEPENDENCY = "v.version_id IN (SELECT target FROM links WHERE {scope})"
+_SINGLE_DEPENDENCY = "EXISTS(SELECT 1 FROM links WHERE target=v.version_id AND {scope})"
+_GUARD_TEMPLATE = """
  v.revision,v.removed,v.reserved AND NOT :dispatching,v.ambiguous,
  v.owner<>:project,v.pending IS NOT NULL,
  EXISTS(SELECT 1 FROM decisions WHERE version_id=v.version_id AND project=:project AND keep),
  EXISTS(SELECT 1 FROM uses WHERE version_id=v.version_id AND project=:project),
- EXISTS(SELECT 1 FROM links WHERE target=v.version_id AND kind='depend' AND project=:project),
+ {incoming},
  EXISTS(SELECT 1 FROM claims JOIN batches USING(group_id)
      WHERE version_id=v.version_id AND claims.project=:project AND NOT done),
  EXISTS(SELECT 1 FROM links WHERE version_id=v.version_id AND kind='dispute' AND project=:project),
@@ -89,7 +93,11 @@ GUARD_COLUMNS = """
          WHERE version_id=v.version_id AND claims.project<>:project AND NOT done)
 """
 _VERSION = " FROM versions v WHERE v.version_id=:version"
-_SINGLE = "SELECT " + GUARD_COLUMNS + _VERSION
+GUARD_COLUMNS = _GUARD_TEMPLATE.format(incoming=_STREAM_DEPENDENCY.format(scope=_DEPENDENCY_SCOPE))
+_SINGLE_COLUMNS = _GUARD_TEMPLATE.format(
+    incoming=_SINGLE_DEPENDENCY.format(scope=_DEPENDENCY_SCOPE)
+)
+_SINGLE = "SELECT " + _SINGLE_COLUMNS + _VERSION
 
 
 GUARD_LABELS = (
