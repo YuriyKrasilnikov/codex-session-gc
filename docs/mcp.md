@@ -206,8 +206,15 @@ the same query and limit with the returned `cursor` until it is null. Start
 over if the cursor is no longer available. A lookup with `more` set shows a
 partial relationship list. For all currently visible links call `resource_lookup`
 with `version_id`, `relationships: true` and a page limit inside `data`.
-Repeat with the returned cursor. The events list describes changes and can
-omit an incoming relationship. A null `cycle` means the traversal stopped
+Repeat with the returned cursor. Before returning, `resource_query` checks the
+grant and visible registry in a final read snapshot. If that view differs from
+the view used to build the result, it refuses with `Resource view changed.
+Refresh and retry.` Start a new query without the old cursor. An independent
+change outside the visible view does not invalidate the result. Intermediate
+changes that leave the same final view may not be detected. A later change can
+occur after the final check. A returned page does not authorize an
+operation or establish current filesystem identity. Recheck before acting.
+The events list describes changes and can omit an incoming relationship. A null `cycle` means the traversal stopped
 before it could establish whether a cycle exists. It grants no permission
 to remove a file.
 
