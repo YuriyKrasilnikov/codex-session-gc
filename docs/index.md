@@ -36,6 +36,9 @@ guide, which may describe a newer version.
 
 ## Project files
 
+Project file tools are not included in v0.10.0. Check the guides for your
+installed version before using these commands.
+
 - [Register build outputs](getting-started.md#register-project-files) and
   [review a group by keyboard or CLI](getting-started.md#review-registered-files).
 - [Inspect current files](cleanup.md#reviewing-project-files) or

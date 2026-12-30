@@ -90,10 +90,10 @@ its matching MCP command. Verify the CLI version and the responding server.
 Return to the newer version by selecting its original paths and reconnecting.
 
 This changes the client only. Preserve the registry, Keep decisions and
-receipts. GC 0.11.0 introduces resource registry format 1. GC 0.10.0 has
-no resource commands and cannot manage that registry. A client that
-encounters an unknown registry format refuses writes. Use a matching
-client to inspect prior operations.
+receipts. The withdrawn GC 0.11.0 release introduced resource registry
+format 1. GC 0.10.0 has no resource commands and cannot manage that
+registry. A client that encounters an unknown registry format refuses
+writes. Use a matching client to inspect prior operations.
 Do not overwrite a managed link, replay a recorded activation or restore an
 old database over a newer one. If activation ended as `not_activated`, the
 previous launcher remains selected. Use fresh installation and bin directories
@@ -291,6 +291,9 @@ consumers while unresolved receipts depend on them; inspect those receipts using
 their original consumer as described above.
 
 ## Project resource attempts
+
+Project file tools are not included in v0.10.0. For a session cleanup
+attempt, [inspect the original receipt](#cleanup).
 
 Keep the job's outputs and their parent directories under project control.
 Press **Y** in `resources ui` and enter the saved operation ID, or

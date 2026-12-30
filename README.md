@@ -48,6 +48,9 @@ Even a complete total cannot predict how much space cleanup will free.
 
 ## Review project files
 
+The v0.10.0 release does not include the project file tools described below.
+Use the session review above with that release.
+
 Track build outputs separately from Codex histories. A project can
 [register a group of files](docs/getting-started.md#register-project-files),
 see which tasks use them and protect a shared report. Start with
