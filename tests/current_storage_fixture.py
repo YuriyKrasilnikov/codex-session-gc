@@ -9,6 +9,7 @@ import json
 import sqlite3
 import time
 from base64 import b64decode
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -384,7 +385,7 @@ def _native_home(home: Path) -> None:
         path.write_bytes(b64decode(entry["base64"]).replace(b"{home}", str(home).encode()))
     for database in fixture["sqlite"]:
         path = home / database["path"]
-        with sqlite3.connect(path) as connection:
+        with closing(sqlite3.connect(path)) as connection, connection:
             objects = database["objects"]
             for object_ in objects:
                 if object_["type"] == "table" and object_["name"] != "sqlite_sequence":

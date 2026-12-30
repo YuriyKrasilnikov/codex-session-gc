@@ -1,13 +1,14 @@
 # Copyright (c) 2026
-"""Exercise a finished private job through fresh resource client processes."""
+"""Exercise a first review and a finished private job through fresh clients."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 import sys
 import sysconfig
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
@@ -16,12 +17,23 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from mcp.types import TextContent
 
 from codex_session_gc._version import __file__ as version_file
 from codex_session_gc._version import __version__
+from tests import current_storage_fixture
+from tests.current_storage_fixture import (
+    _GRANDCHILD,
+    _MAIN,
+    _native_home,
+    _source,
+    _synthetic_attachment_projection,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from mcp.types import CallToolResult
 
 type Reply = dict[str, Any]
 _OPERATION = {"operation_id": "finished-build"}
@@ -39,22 +51,26 @@ class _Launch:
     env: dict[str, str]
 
     def args(self, action: str, actor: str = "builder") -> list[str]:
-        args = [*self.command, "resources", action, "--registry", str(self.cwd / "state/db")]
+        args = ["resources", action, "--registry", str(self.cwd / "state/db")]
         if action != "init":
             args.extend(["--actor", actor])
         return args
 
-    async def cli(self, action: str, *options: str, data: object = None) -> Reply:
+    async def run(self, *options: str, payload: bytes = b"") -> str:
         child = await asyncio.create_subprocess_exec(
-            *self.args(action),
+            *self.command,
             *options,
             cwd=self.cwd,
             env=self.env,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
         )
-        output, _ = await child.communicate(json.dumps(data).encode())
+        output, _ = await child.communicate(payload)
         _equal(child.returncode, 0)
+        return output.decode()
+
+    async def cli(self, action: str, *options: str, data: object = None) -> Reply:
+        output = await self.run(*self.args(action), *options, payload=json.dumps(data).encode())
         result: Reply = json.loads(output)
         return result
 
@@ -74,9 +90,102 @@ def _launch(work: Path) -> _Launch:
     return _Launch(work, [str(binary)], env)
 
 
+def _contains(output: str, *terms: str) -> None:
+    for term in terms:
+        if term not in output:
+            pytest.fail(f"Missing {term!r} in {output!r}")
+
+
+async def _first_review(client: _Launch, home: Path, total: str) -> None:
+    _equal((await client.run("--version")).strip(), __version__)
+    _contains(await client.run("--help"), "catalogue", "explain")
+    _contains(await client.run("explain"), "project_summary", "lost_response")
+    summary = await client.run("catalogue", "summary", "--home", str(home), "--limit", "5")
+    _contains(summary, "/synthetic/project", total, "explain project_summary")
+    _contains(
+        await client.run("explain", "project_summary"),
+        "incomplete",
+        "docs/cleanup.md#read-a-project-ranking",
+    )
+    preview = await client.run(
+        "plan",
+        "--online",
+        "--home",
+        str(home),
+        "--closed-work",
+        _MAIN,
+        "--select-thread",
+        _GRANDCHILD,
+        "--json",
+    )
+    report = json.loads(preview)
+    _equal(report["errors"], [])
+    _equal(report["selected"], [_GRANDCHILD])
+    _equal(report["deletions"], [_GRANDCHILD])
+    _equal(report["executable"], expected=False)
+    _contains(
+        await client.run("explain", "lost_response"),
+        "do not retry",
+        "--receipt",
+        "cleanup_status",
+        "operation_id",
+        "docs/recovery.md#cleanup",
+    )
+
+
+@pytest.mark.parametrize("fail_at", [None, "state_5.sqlite", "thread_history_1.sqlite"])
+def test_review_fixture_connections(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: str | None
+) -> None:
+    """Retain the real connections and check each transaction and its lifetime separately."""
+    retained: dict[str, sqlite3.Connection] = {}
+
+    def retain(name: str, connection: sqlite3.Connection) -> None:
+        retained[name] = connection
+        _synthetic_attachment_projection(name, connection)
+        if name == fail_at:
+            connection.execute("INSERT INTO _sqlx_migrations SELECT * FROM _sqlx_migrations")
+
+    monkeypatch.setattr(current_storage_fixture, "_synthetic_attachment_projection", retain)
+    names = ["state_5.sqlite", "thread_history_1.sqlite"]
+    if fail_at is None:
+        _native_home(tmp_path)
+        _equal(list(retained), names)
+    else:
+        with pytest.raises(
+            sqlite3.IntegrityError, match=r"UNIQUE constraint failed: _sqlx_migrations\.version"
+        ):
+            _native_home(tmp_path)
+        _equal(list(retained), names[: names.index(fail_at) + 1])
+
+    for name in retained:
+        uri = (tmp_path / name).as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as reopened:
+            rows = reopened.execute(
+                "SELECT version FROM _sqlx_migrations WHERE version=1"
+            ).fetchall()
+            _equal(rows, [] if name == fail_at else [(1,)])
+    for connection in retained.values():
+        with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+            connection.execute("SELECT 1")
+
+
+def test_first_review(tmp_path: Path) -> None:
+    """Follow the local guidance through a preview without changing any history."""
+    home = tmp_path / "demo"
+    home.mkdir()
+    _native_home(home)
+    before = _source(home)
+    lengths = [len(data) for path, (data, *_) in before.items() if path.suffix == ".jsonl"]
+    total = f"total: {len(lengths)} histories, {sum(lengths)} B, 0 incomplete"
+    asyncio.run(_first_review(_launch(tmp_path), home, total))
+    _equal(_source(home), before)
+    _equal((tmp_path / "absent").exists(), expected=False)
+
+
 @asynccontextmanager
 async def _connection(client: _Launch) -> AsyncIterator[ClientSession]:
-    args = client.args("mcp")
+    args = [*client.command, *client.args("mcp")]
     params = StdioServerParameters(command=args[0], args=args[1:], env=client.env, cwd=client.cwd)
     async with (
         stdio_client(params) as (read, write),
@@ -92,6 +201,13 @@ async def _request(session: ClientSession, action: str, data: Reply) -> Reply:
     if result.is_error or result.structured_content is None:
         pytest.fail(str(result.content))
     return dict(result.structured_content)
+
+
+def _unavailable(result: CallToolResult) -> None:
+    _equal(result.is_error, expected=True)
+    _equal(result.structured_content, None)
+    message = "Error executing tool resource_status: Resource unavailable"
+    _equal(result.content, [TextContent(type="text", text=message)])
 
 
 async def _review(session: ClientSession, report: Path, scratch: Path) -> tuple[Reply, str]:
@@ -146,6 +262,16 @@ async def _exercise(client: _Launch, report: Path, scratch: Path) -> None:
         denied = await reader.call_tool("resource_confirm", {"data": approval})
         _equal(denied.is_error, expected=True)
         _equal(await _request(reader, "status", _OPERATION), receipt)
+        _equal(await client.cli("revoke"), {"revoked": True})
+        denied = await reader.call_tool("resource_status", {"data": _OPERATION})
+        _unavailable(denied)
+        await client.cli("grant", *grant)
+        stale = await reader.call_tool("resource_status", {"data": _OPERATION})
+        _unavailable(stale)
+    async with _connection(client) as reconnected:
+        _equal(await _request(reconnected, "status", _OPERATION), receipt)
+        _equal(await asyncio.to_thread(report.read_text), "keep")
+        _equal(await asyncio.to_thread(scratch.exists), expected=False)
 
 
 def test_finished_outputs(tmp_path: Path) -> None:

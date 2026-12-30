@@ -85,14 +85,22 @@ def _add_bad_member(archive: tarfile.TarFile, change: str) -> None:
         archive.addfile(bad, io.BytesIO(b""))
 
 
-def _bundle(change: str = "", *, native_inputs_sha256: str | None = None) -> bytes:
+def _bundle(
+    change: str = "",
+    *,
+    native_inputs_sha256: str | None = None,
+    profile: dict[str, object] | None = None,
+) -> bytes:
     """Construct a synthetic manifest-first release archive."""
     helper = b"test-native-helper"
-    contract_value: dict[str, object] = {
+    default: dict[str, object] = {
         "binary_sha256": list(hashlib.sha256(helper).digest()),
         "source_identity": "qualified",
         "wire_version": 6,
     }
+    contract_value = (
+        default if profile is None else {**profile, "binary_sha256": default["binary_sha256"]}
+    )
     if native_inputs_sha256 is not None:
         evidence = json.dumps({"compiled_source_manifest_sha256": native_inputs_sha256}).encode()
         contract_value["qualification_evidence"] = {
@@ -140,8 +148,8 @@ def _bundle(change: str = "", *, native_inputs_sha256: str | None = None) -> byt
         "format": RELEASE_FORMAT,
         "package_version": VERSION,
         "requires_python": ">=3.14",
-        "native_source_identity": "qualified",
-        "wire_version": 6,
+        "native_source_identity": contract_value["source_identity"],
+        "wire_version": contract_value["wire_version"],
         "wheel_contract_sha256": hashlib.sha256(contract).hexdigest(),
         "wheel_source_map_sha256": "b" * 64,
         "source_provenance": provenance,

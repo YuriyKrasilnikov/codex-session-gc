@@ -7,13 +7,22 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from unittest.mock import patch
 from uuid import uuid4
+from zipfile import ZipFile
 
 import pytest
 
+from codex_session_gc._version import __version__
+from codex_session_gc.execution import closed_work_operation
+from codex_session_gc.execution.closed_work_profile import (
+    ContractRefused,
+    _decode_contract,
+    reconciliation_contract,
+)
 from codex_session_gc.execution.confirmed_operation import ConfirmedOperations
 from codex_session_gc.installation import activation
 from codex_session_gc.installation.activation import (
@@ -28,7 +37,20 @@ from codex_session_gc.installation.activation import (
 from codex_session_gc.installation.model import InstallLayout, InstallReceipt
 from codex_session_gc.installation.receipt_location import resolve_receipt_location
 from codex_session_gc.installation.transaction import InstallationError
+from codex_session_gc.recovery import (
+    AttemptId,
+    Payload,
+    StartEnvelope,
+    Unit,
+    UnitId,
+    create,
+    inspect,
+    record_clean_shutdown,
+    record_dispatch_intent,
+)
+from tests import test_installation_payload as payload_fixture
 from tests import test_installation_transaction as transaction_fixture
+from tests.test_closed_work_profile import _document
 from tests.test_installation_payload import _bundle as make_bundle
 from tests.test_installation_transaction import _run as run_fixture
 
@@ -37,21 +59,23 @@ if TYPE_CHECKING:
     from contextlib import ExitStack
     from uuid import UUID
 
+    from codex_session_gc.execution.closed_work_request import QualifiedHelperContract
+
 
 def _require(condition: object, message: str) -> None:
     if not condition:
         pytest.fail(message)
 
 
-def _run(tmp_path: Path) -> InstallReceipt:
+def _run(tmp_path: Path, archive: bytes | None = None) -> InstallReceipt:
     """Reuse one exact synthetic archive for both verification and consumption."""
-    data = make_bundle()
+    data = make_bundle() if archive is None else archive
     with patch.object(transaction_fixture, "_bundle", return_value=data):
         return run_fixture(tmp_path)
 
 
-def _setup(tmp_path: Path) -> tuple[InstallLayout, UUID, Path, Path]:
-    receipt = _run(tmp_path)
+def _setup(tmp_path: Path, archive: bytes | None = None) -> tuple[InstallLayout, UUID, Path, Path]:
+    receipt = _run(tmp_path, archive)
     root = receipt.release
     if root is None:
         pytest.fail("Synthetic installation has no root")
@@ -63,26 +87,27 @@ def _setup(tmp_path: Path) -> tuple[InstallLayout, UUID, Path, Path]:
     return layout, receipt.installation_id, bindir / "codex-session-gc", root
 
 
-def test_absent_link_activation_and_versioned_mcp_argv(tmp_path: Path) -> None:
-    """Activate an absent owned link and return exact versioned MCP arguments."""
-    layout, identifier, link, root = _setup(tmp_path)
+def _activate(
+    directory: Path, home: Path, receipts: Path, archive: bytes | None = None
+) -> tuple[InstallLayout, UUID, Path]:
+    layout, identifier, link, root = _setup(directory, archive)
     expected = observe_expected_link(layout, link)
     result = activate(layout, identifier, link, expected)
     _require(result is ActivationStatus.ACTIVE, "activation did not succeed")
     _require(link.resolve() == root / "venv/bin/codex-session-gc", "link target differs")
     _require(activation_status(layout, identifier) is ActivationStatus.ACTIVE, "status differs")
-    argv = mcp_argv(layout, identifier, tmp_path / "home", tmp_path / "receipts")
+    argv = mcp_argv(layout, identifier, home, receipts)
     _require(
         argv
         == (
             str(root / "venv/bin/codex-session-gc"),
             "mcp",
             "--home",
-            str(tmp_path / "home"),
+            str(home),
             "--helper",
             str(root / "codex-session-gc-native"),
             "--receipt-dir",
-            str(tmp_path / "receipts"),
+            str(receipts),
             "--support-install-dir",
             str(layout.base),
             "--support-installation-id",
@@ -90,6 +115,100 @@ def test_absent_link_activation_and_versioned_mcp_argv(tmp_path: Path) -> None:
         ),
         "MCP arguments differ",
     )
+    return layout, identifier, root
+
+
+def test_absent_link_activation_and_versioned_mcp_argv(tmp_path: Path) -> None:
+    """Activate an absent owned link and return exact versioned MCP arguments."""
+    _activate(tmp_path, tmp_path / "home", tmp_path / "receipts")
+
+
+def _active_issue(
+    directory: Path, archive: bytes, home: Path, receipts: Path
+) -> tuple[InstallLayout, UUID, QualifiedHelperContract]:
+    layout, identifier, root = _activate(directory, home, receipts, archive)
+    _require(root == layout.releases / __version__, "unexpected release directory")
+    with ZipFile(root / payload_fixture.WHEEL) as wheel:
+        profile = _decode_contract(
+            wheel.read("codex_session_gc/execution/closed_work_contract.json")
+        )
+    record = json.loads((layout.receipts / f"{identifier}.json").read_bytes())
+    digest = sha256((root / "manifest.json").read_bytes()).hexdigest()
+    _require(record["binding"]["manifest_sha256"] == digest, "manifest binding differs")
+    return layout, identifier, profile
+
+
+def _pending_receipt(directory: Path, profile: Payload) -> Path:
+    attempt = AttemptId(uuid4())
+    path = directory / f"{attempt.value}.sqlite"
+    root = str(uuid4())
+    scope = {
+        "root": root,
+        "ownership_scope": [root],
+        "requested_threads": [root],
+        "deletion_scope": [root],
+    }
+    unit = Unit(UnitId(uuid4()), 0, Payload("application/json", 1, json.dumps(scope).encode()))
+    context = Payload("application/json", 1, b"{}")
+    create(path, StartEnvelope(attempt, profile, context, context, context), (unit,))
+    record_dispatch_intent(path, attempt, unit.unit_id, context, context, context)
+    record_clean_shutdown(path, attempt, context)
+    return path
+
+
+def test_same_version_reissue_keeps_original_consumer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise two synthetic bundles with one version and distinct receipt profiles."""
+    monkeypatch.setattr(payload_fixture, "VERSION", __version__)
+    monkeypatch.setattr(payload_fixture, "ROOT", f"codex-session-gc-{__version__}-linux-x86_64")
+    monkeypatch.setattr(
+        payload_fixture, "WHEEL", f"codex_session_gc-{__version__}-py3-none-any.whl"
+    )
+    home, receipts, fresh = tmp_path / "home", tmp_path / "receipts", tmp_path / "fresh"
+    for directory in (home, receipts, fresh):
+        directory.mkdir()
+    first = make_bundle(profile=_document())
+    second = make_bundle(profile={**_document(), "source_identity": "synthetic-reissue"})
+    old, original, profile = _active_issue(tmp_path, first, home, receipts)
+    previous = mcp_argv(old, original, home, receipts)
+    record = old.receipts / f"{original}.json"
+    path = _pending_receipt(receipts, profile.evidence)
+    before = record.read_bytes(), path.read_bytes()
+    with pytest.raises(InstallationError, match="Version root already exists"):
+        _run(tmp_path, second)
+    new, replacement, changed = _active_issue(fresh, second, home, receipts)
+    _require(original != replacement, "installation identity was reused")
+    with pytest.raises(ActivationError, match="under the application base"):
+        observe_expected_link(new, tmp_path / "bin/codex-session-gc")
+    other = json.loads((new.receipts / f"{replacement}.json").read_bytes())
+    _require(
+        json.loads(before[0])["binding"]["manifest_sha256"] != other["binding"]["manifest_sha256"],
+        "different bundles share a manifest",
+    )
+    _require(mcp_argv(old, original, home, receipts) == previous, "original MCP command changed")
+    saved = inspect(path)[0]
+    _require(reconciliation_contract(saved.start.profile, profile) == profile, "old profile lost")
+    with pytest.raises(ContractRefused):
+        reconciliation_contract(saved.start.profile, changed)
+    service = ConfirmedOperations(home, None, receipts)
+    status = service.status(path.stem)
+    _require(
+        status["state"] == "saved"
+        and status["outcome"] == "unknown"
+        and status["roots"][0]["unresolved"]
+        and not status["dispatch_replayed"],
+        "reading the original operation lost its uncertainty",
+    )
+    with patch.object(closed_work_operation, "load_closed_work_contract", return_value=changed):
+        observed = service.reconcile(path.stem)
+    _require(
+        observed["roots"][0]["observationSource"] == "unavailable"
+        and observed["outcome"] == "unknown"
+        and not observed["dispatch_replayed"],
+        "a different profile must not resolve or repeat an old operation",
+    )
+    _require((record.read_bytes(), path.read_bytes()) == before, "original receipts changed")
 
 
 def test_explicit_previous_link_preserves_old_root(tmp_path: Path) -> None:
