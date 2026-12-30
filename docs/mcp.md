@@ -215,6 +215,9 @@ to remove a file.
 
 ### History, maintenance and cleanup
 
+Project file tools are not included in v0.10.0. For session cleanup,
+[review the operation](#review-an-operation).
+
 | Rights required together | Tools | Request fields in `data` |
 | --- | --- | --- |
 | `read_history`, `register` | `resource_history_import` | `session`, absolute `path`, optional `physical` and `decoded` byte limits |
@@ -234,6 +237,8 @@ Save the operation ID before calling. If the connection drops, use
 `resource_status` with that ID. No MCP Tasks extension is required.
 
 ### Project decisions
+
+Project file tools are not included in v0.10.0.
 
 | Right | Decisions | Additional fields |
 | --- | --- | --- |

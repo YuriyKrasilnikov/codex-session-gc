@@ -265,7 +265,8 @@ Follow the [qualification procedure](maintaining-compatibility.md) when an execu
 
 ## Release qualifications
 
-[0.11.0](#0110-behavior) · [0.10.0](#0100-behavior) · [0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
+[0.10.0](#0100-behavior) · [0.11.0 (withdrawn)](#0110-behavior) ·
+[0.9.0](#090-behavior) · [0.8.0](#080-contract) · [0.6.1](#061-contract) ·
 [0.6.0](#060-contract) · [0.5.2](#052-contract) · [0.5.0 and 0.5.1](#050-and-051-contract)
 
 These version-specific assessments preserve the scope and evidence for each release.
@@ -273,9 +274,13 @@ For current installed-user checks, start with [compatibility observations](#read
 
 ## 0.11.0 behavior
 
-GC 0.11.0 bundles an assessment for stock Codex CLI **0.180.0**. Look up
-**0.178.0** separately in the [catalog](#selecting-an-assessment) for the
-same build. There is no implied support for versions between these two.
+**GC 0.11.0 was withdrawn.** These results do not establish support for
+[GC 0.10.0](#0100-behavior). Check the [catalog](#selecting-an-assessment)
+for your exact GC build and Codex version.
+
+GC 0.11.0 bundled an assessment for stock Codex CLI **0.180.0**.
+**0.178.0** required a separate catalog check for that build.
+There is no implied support for versions between these two.
 
 The tested operation removes a selected, stopped child of a persistent
 local session on Ubuntu 26.04 LTS x86_64 with glibc 2.43. The parent and

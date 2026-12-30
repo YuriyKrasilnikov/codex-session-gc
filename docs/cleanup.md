@@ -291,6 +291,9 @@ work without a Codex home, session access or historical import.
 
 ### Before granting removal
 
+Project file tools are not included in v0.10.0. Check the guide bundled
+with your release before granting access.
+
 Use a fresh job directory. Check the scheduler, the producer and all its
 descendants. Wait for them to finish and release handles, mappings and pending
 writes. Reserve the selected names, their aliases, directories and mounts
@@ -312,7 +315,10 @@ remain unavailable for removal.
 
 ### Review and confirm
 
-Start with a completed registration group. See [project registration](getting-started.md)
+Project file tools are not included in v0.10.0.
+
+Start with a completed registration group. See
+[project registration](getting-started.md#register-project-files)
 for setup and the meaning of `GC` and `DB`. Record Keep, active uses and
 dependencies first. Keep the final report outside the group or protect it.
 All eligible members in the plan are included, even without a candidate flag.
@@ -373,6 +379,9 @@ links and prior allocation in 512-byte blocks. Recovered bytes are unknown.
 
 ### Confirm from the terminal
 
+Project file tools are not included in v0.10.0. For session histories,
+[review the selection in the terminal](#browse-and-select).
+
 Open `"$GC" resources ui --registry "$DB" --actor cleaner`. Press **Space**
 on the completed group, **G** for the full selection and **M** for a plan.
 Review every page with **N** and **P**. **Esc** leaves an unsubmitted plan.
@@ -382,6 +391,9 @@ eligible name and maintains control of the job, type the exact displayed
 phrase, such as `REMOVE 2`, and submit. This action is irreversible.
 
 ### Recover a lost result
+
+Project file tools are not included in v0.10.0. For a lost session cleanup
+reply, [inspect the original receipt](recovery.md#cleanup).
 
 ```sh
 echo '{"operation_id":"atlas-build-41"}' | "$GC" resources status --registry "$DB" --actor cleaner
@@ -477,6 +489,9 @@ behavior on another filesystem.
 
 ## Reviewing project files
 
+Project file tools are not included in v0.10.0. You can still
+[review session histories](getting-started.md).
+
 Use [the reviewer grant](getting-started.md#review-registered-files) to inspect
 up to 100 absolute names or one directory without registering anything.
 
@@ -503,6 +518,9 @@ pages or totals. Unregistered files remain available for observation within
 authorized roots. A plan grants no removal permission.
 
 ## Registry maintenance
+
+GC v0.10.0 has no project registry. Check the guide bundled with your
+release before using these commands.
 
 An operator with both `observe` and `administer` can review and erase a
 project's purpose descriptions for one visible version. This operation
